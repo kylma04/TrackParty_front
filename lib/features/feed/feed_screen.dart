@@ -16,6 +16,9 @@ import '../../theme/theme_ext.dart';
 import '../../widgets/event_cards.dart';
 import '../../widgets/tp_avatar.dart';
 import '../../widgets/tp_icons.dart';
+import '../../core/models/resale_model.dart';
+import '../../core/services/resale_service.dart';
+import '../../core/utils/format.dart';
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
@@ -82,6 +85,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
       body: RefreshIndicator(
         color: kPrimary,
         onRefresh: () async {
+          ref.invalidate(resaleListingsProvider(null));
           await Future.wait([
             ref.read(nearbyEventsFeedProvider.notifier).refresh(),
             ref.read(trendingEventsFeedProvider.notifier).refresh(),
@@ -323,6 +327,8 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                       ref.read(trendingEventsFeedProvider.notifier).refresh(),
                 ),
               ),
+              // ── Billets en revente (marketplace) : masqué s'il n'y en a pas ─
+              const SliverToBoxAdapter(child: _ResaleSection()),
             ],
             const SliverToBoxAdapter(child: SizedBox(height: 100)),
           ],
@@ -1053,6 +1059,102 @@ class _BellButton extends ConsumerWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Billets mis en vente par des participants (marketplace). N'apparaît que
+/// s'il y a des annonces ; « Voir tout » ouvre la marketplace.
+class _ResaleSection extends ConsumerWidget {
+  const _ResaleSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final listings = ref.watch(resaleListingsProvider(null)).valueOrNull ?? const [];
+    if (listings.isEmpty) return const SizedBox.shrink();
+    final items = listings.take(10).toList();
+    return Padding(
+      padding: const EdgeInsets.only(top: Sp.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SectionHeader(
+            title: 'Billets en revente',
+            icon: PhosphorIcons.storefront(PhosphorIconsStyle.fill),
+            onSeeAll: () => context.push('/resale'),
+          ),
+          const SizedBox(height: Sp.sm),
+          SizedBox(
+            height: 150,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: Sp.md),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (_, i) => _ResaleCard(listing: items[i]),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ResaleCard extends StatelessWidget {
+  final ResaleListingModel listing;
+  const _ResaleCard({required this.listing});
+
+  @override
+  Widget build(BuildContext context) {
+    final date = DateFormat('EEE d MMM', 'fr_FR').format(listing.event.startAt.toLocal());
+    return Semantics(
+      button: true,
+      label: 'Billet en revente pour ${listing.event.title}, ${formatFcfa(listing.askingPrice)}',
+      child: GestureDetector(
+        onTap: () => context.push('/resale/${listing.id}'),
+        child: Container(
+          width: 230,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: context.tpCard,
+            borderRadius: BorderRadius.circular(Radii.lg),
+          ),
+          child: Row(children: [
+            SizedBox(
+              width: 76,
+              height: double.infinity,
+              child: listing.event.cover != null
+                  ? CachedNetworkImage(imageUrl: listing.event.cover!, fit: BoxFit.cover)
+                  : Container(
+                      color: kPrimary.withValues(alpha: 0.12),
+                      child: Icon(PhosphorIcons.ticket(), color: kPrimary),
+                    ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(listing.event.title,
+                        maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: context.tpInk)),
+                    const SizedBox(height: 4),
+                    Text([date, if (listing.categoryName != null) listing.categoryName!].join(' · '),
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.tpInkSub)),
+                    const Spacer(),
+                    Text(formatFcfa(listing.askingPrice),
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kPrimary)),
+                  ],
+                ),
+              ),
+            ),
+          ]),
         ),
       ),
     );

@@ -548,6 +548,52 @@ class _MyProfileScreenState extends ConsumerState<MyProfileScreen>
               ),
             ),
           ),
+          const SizedBox(height: 10),
+          // Marketplace de revente (billets proposés par d'autres participants).
+          Semantics(
+            button: true,
+            label: 'Marketplace de revente',
+            child: GestureDetector(
+              onTap: () => context.push('/resale'),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: context.tpCard,
+                  borderRadius: BorderRadius.circular(Radii.lg),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x0D1B1A2E), blurRadius: 8, offset: Offset(0, 2)),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: kPrimary.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(Radii.md),
+                      ),
+                      child: Icon(PhosphorIcons.storefront(PhosphorIconsStyle.fill),
+                          color: kPrimary, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Marketplace de revente',
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: context.tpInk)),
+                          Text('Achète ou revends un billet entre participants',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.tpInkSub)),
+                        ],
+                      ),
+                    ),
+                    Icon(PhosphorIcons.caretRight(), color: context.tpInkMute, size: 16),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
