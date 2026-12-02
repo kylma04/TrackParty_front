@@ -263,7 +263,9 @@ class _InKindProposalsScreenState extends ConsumerState<InKindProposalsScreen> {
 
     setState(() => _busyIds.add(proposal.id));
     try {
-      await ref.read(eventServiceProvider).respondInKindProposal(
+      await ref
+          .read(eventServiceProvider)
+          .respondInKindProposal(
             widget.eventId,
             proposal.id,
             accept: accept,
@@ -290,7 +292,9 @@ class _InKindProposalsScreenState extends ConsumerState<InKindProposalsScreen> {
     if (hex == null || hex.isEmpty) return null;
     try {
       final clean = hex.replaceFirst('#', '');
-      return Color(int.parse(clean.length == 6 ? 'FF$clean' : clean, radix: 16));
+      return Color(
+        int.parse(clean.length == 6 ? 'FF$clean' : clean, radix: 16),
+      );
     } catch (_) {
       return null;
     }
@@ -317,7 +321,10 @@ class _InKindProposalsScreenState extends ConsumerState<InKindProposalsScreen> {
               subtitle: title,
               trailing: IconButton(
                 onPressed: _load,
-                icon: Icon(PhosphorIcons.arrowsClockwise(), color: context.tpInk),
+                icon: Icon(
+                  PhosphorIcons.arrowsClockwise(),
+                  color: context.tpInk,
+                ),
               ),
             ),
             if (!_loading && _error == null)
@@ -356,92 +363,91 @@ class _InKindProposalsScreenState extends ConsumerState<InKindProposalsScreen> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(Sp.lg),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _error!,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: context.tpInkSub),
-                                ),
-                                const SizedBox(height: 12),
-                                ElevatedButton(
-                                  onPressed: _load,
-                                  child: const Text('Réessayer'),
-                                ),
-                              ],
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(Sp.lg),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: context.tpInkSub),
                             ),
-                          ),
-                        )
-                      : items.isEmpty
-                          ? Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(Sp.lg),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      PhosphorIcons.gift(),
-                                      size: 44,
-                                      color: context.tpInkMute,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      'Aucune proposition pour ce filtre',
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
-                                        color: context.tpInk,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Les apports proposés par les participants apparaîtront ici.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: context.tpInkSub,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            )
-                          : RefreshIndicator(
-                              onRefresh: _load,
-                              child: ListView.separated(
-                                padding: const EdgeInsets.fromLTRB(
-                                  Sp.md,
-                                  4,
-                                  Sp.md,
-                                  Sp.xl,
-                                ),
-                                itemCount: items.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 10),
-                                itemBuilder: (_, i) {
-                                  final p = items[i];
-                                  return _ProposalCard(
-                                    proposal: p,
-                                    busy: _busyIds.contains(p.id),
-                                    onAccept: () => _respond(
-                                      p,
-                                      accept: true,
-                                      categories: categories,
-                                    ),
-                                    onReject: () => _respond(
-                                      p,
-                                      accept: false,
-                                      categories: categories,
-                                    ),
-                                  );
-                                },
+                            const SizedBox(height: 12),
+                            ElevatedButton(
+                              onPressed: _load,
+                              child: const Text('Réessayer'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : items.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(Sp.lg),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              PhosphorIcons.gift(),
+                              size: 44,
+                              color: context.tpInkMute,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Aucune proposition pour ce filtre',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: context.tpInk,
                               ),
                             ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Les apports proposés par les participants apparaîtront ici.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: context.tpInkSub,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : RefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(
+                          Sp.md,
+                          4,
+                          Sp.md,
+                          Sp.xl,
+                        ),
+                        itemCount: items.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (_, i) {
+                          final p = items[i];
+                          return _ProposalCard(
+                            proposal: p,
+                            busy: _busyIds.contains(p.id),
+                            onAccept: () => _respond(
+                              p,
+                              accept: true,
+                              categories: categories,
+                            ),
+                            onReject: () => _respond(
+                              p,
+                              accept: false,
+                              categories: categories,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
             ),
           ],
         ),
@@ -470,9 +476,7 @@ class _FilterChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? kPrimary : context.tpCard,
           borderRadius: BorderRadius.circular(Radii.pill),
-          border: Border.all(
-            color: selected ? kPrimary : context.tpHair,
-          ),
+          border: Border.all(color: selected ? kPrimary : context.tpHair),
         ),
         child: Text(
           label,
@@ -558,8 +562,7 @@ class _ProposalCard extends StatelessWidget {
                 ),
               ),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
                   color: badgeColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(Radii.sm),

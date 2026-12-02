@@ -8,7 +8,9 @@ import '../models/event_model.dart';
 /// événement, au vu des billets qu'il possède déjà (hors panier en cours).
 bool hasReachedTicketLimit(EventModel event) {
   final max = event.maxTicketsPerUserPerEvent;
-  return max != null && event.myTicketsCount >= max;
+  // Event privé : le quota compte les billets achetés même s'ils ont été
+  // donnés à des accompagnants (`myTicketQuotaUsed`, calculé par le serveur).
+  return max != null && (event.myTicketQuotaUsed ?? event.myTicketsCount) >= max;
 }
 
 /// Vrai si le panier peut encore accueillir `cartTotal` billets sans

@@ -1,0 +1,64 @@
+# Codemagic — build iOS (.ipa) signé + envoi TestFlight, sans Mac.
+# Pré-requis côté Codemagic (une seule fois) : voir apple.md § « Build iOS via Codemagic ».
+#   1. Teams > Integrations > Developer Portal : clé API App Store Connect nommée "TrackParty ASC".
+#   2. Teams > Code signing identities : certificat "Apple Distribution" (généré ou importé).
+#   3. Environment variables, groupe "trackparty_ios" (Secret) :
+#        DART_DEFINES_PROD_B64         = base64 de dart_defines/prod.json
+#        GOOGLE_SERVICE_INFO_PLIST_B64 = base64 de GoogleService-Info.plist (Firebase, app iOS)
+workflows:
+  ios-testflight:
+    name: iOS → TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: TrackParty ASC
+    environment:
+      groups:
+        - trackparty_ios
+      flutter: 3.41.6
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: ci.trackparty.trackparty
+    # Build manuel depuis l'UI Codemagic. Pour builder à chaque tag v* :
+    # triggering:
+    #   events: [tag]
+    #   tag_patterns: [{ pattern: 'v*' }]
+    scripts:
+      - name: Secrets (dart-defines, Firebase, clés natives)
+        script: |
+          set -e
+          [ -n "$DART_DEFINES_PROD_B64" ] || { echo "❌ DART_DEFINES_PROD_B64 manquant"; exit 1; }
+          [ -n "$GOOGLE_SERVICE_INFO_PLIST_B64" ] || { echo "❌ GOOGLE_SERVICE_INFO_PLIST_B64 manquant (Firebase iOS)"; exit 1; }
+          echo "$DART_DEFINES_PROD_B64" | base64 --decode > dart_defines/prod.json
+          echo "$GOOGLE_SERVICE_INFO_PLIST_B64" | base64 --decode > ios/Runner/GoogleService-Info.plist
+          plutil -lint ios/Runner/GoogleService-Info.plist
+          scripts/ios_secrets.sh dart_defines/prod.json
+      - name: Dépendances Flutter + CocoaPods
+        script: |
+          flutter pub get
+          cd ios && pod install --repo-update
+      - name: Profils de signature
+        script: xcode-project use-profiles
+      - name: Build .ipa
+        script: |
+          BUILD_NAME=$(grep '^version:' pubspec.yaml | sed -E 's/version: *([^+]+).*/\1/')
+          flutter build ipa --release \
+            --dart-define-from-file=dart_defines/prod.json \
+            --build-name="$BUILD_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        # Testeurs internes : accès immédiat. Externes : ajouter beta_groups (revue Apple ~24h).
+        # beta_groups: [Testeurs TrackParty]
+      # email:
+      #   recipients: [ton-adresse@exemple.com]
+      #   notify: { success: true, failure: true }

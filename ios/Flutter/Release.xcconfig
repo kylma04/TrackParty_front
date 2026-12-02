@@ -1,1 +1,4 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"
+// Clés natives (Maps, Google Sign-In) générées par scripts/ios_secrets.sh — non versionné
+#include? "Secrets.xcconfig"

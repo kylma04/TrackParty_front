@@ -42,6 +42,11 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Liens profonds gérés UNIQUEMENT par app_links (parseDeepLinkRoute dans
+                 lib/app.dart). Le deep linking intégré de Flutter (actif par défaut
+                 depuis 3.27) passait l'URL brute « trackparty://event/{id} » à GoRouter
+                 → « no routes for location ». -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <!-- Custom URL scheme: trackparty://event/{id} -->
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW"/>
@@ -55,6 +60,16 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https" android:host="trackparty.ci"/>
+            </intent-filter>
+            <!-- App Links sur le domaine de partage ACTUEL (WEB_BASE_URL) : seules les
+                 pages d'événement /event/… ouvrent l'app ; le reste du site (dashboard
+                 promoteur, admin…) reste dans le navigateur. Vérifié via
+                 https://trackparty.vercel.app/.well-known/assetlinks.json (SHA-256 release). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="trackparty.vercel.app" android:pathPrefix="/event/"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

@@ -74,6 +74,27 @@ class _MyTicketsScreenState extends ConsumerState<MyTicketsScreen> {
               const SizedBox(width: 12),
               Text('Mes billets',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: context.tpInk)),
+              const Spacer(),
+              Semantics(
+                button: true,
+                label: 'Marketplace de revente',
+                child: GestureDetector(
+                  onTap: () => context.push('/resale'),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                        color: context.tpCard,
+                        borderRadius: BorderRadius.circular(Radii.md),
+                        boxShadow: Shadows.sm),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(PhosphorIcons.storefront(), color: kPrimary, size: 16),
+                      const SizedBox(width: 6),
+                      Text('Revente',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: context.tpInk)),
+                    ]),
+                  ),
+                ),
+              ),
             ]),
           ),
 

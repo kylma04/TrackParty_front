@@ -161,7 +161,12 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
 
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (_, _) { _hangup(); },
+      // Retour (bouton ou geste « predictive back ») : on NE raccroche PAS
+      // (un balayage involontaire coupait l'appel) — le bouton rouge sert à
+      // raccrocher. Et jamais sur un retrait programmatique (didPop == true).
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _showControls();
+      },
       child: Scaffold(
         backgroundColor: Colors.black,
         body: isVideo ? _buildVideoUI(s) : _buildAudioUI(s),

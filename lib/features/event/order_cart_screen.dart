@@ -19,33 +19,65 @@ import '../../theme/colors.dart';
 import '../../theme/spacing.dart';
 import '../../theme/theme_ext.dart';
 import '../../widgets/tp_button.dart';
-import '../../widgets/tp_screen_header.dart';
 import '../../widgets/tp_toast.dart';
-
-
 
 enum _Phase { cart, polling, success, failure }
 
-/// Panier de participation : choisir des billets payants (par catégorie, ou à
-/// prix unique si l'event n'a pas de catégories) et/ou des contributions en
-/// nature (items à apporter), jusqu'à la limite, puis valider. La partie
-/// payante ouvre le paiement Jeko ; la nature est confirmée directement.
-class OrderCartScreen extends ConsumerStatefulWidget {
-  final EventModel event;
-  const OrderCartScreen({super.key, required this.event});
+/// Résumé exposé au parent (fiche événement) pour piloter son bouton principal.
+class CartSummary {
+  /// Phase « panier » (sinon : paiement en cours / résultat → pas de bouton).
+  final bool inCartPhase;
+  final bool submitting;
+  final int total; // billets sélectionnés (payants + nature + flat)
+  final int paidAmount; // FCFA à payer
+  final bool hasNature; // une contribution en nature est choisie
+  final bool
+  purchasable; // il existe des lignes sélectionnables (billets / items)
+  final bool withinLimit; // sélection ≤ plafond par personne
 
-  @override
-  ConsumerState<OrderCartScreen> createState() => _OrderCartScreenState();
+  const CartSummary({
+    required this.inCartPhase,
+    required this.submitting,
+    required this.total,
+    required this.paidAmount,
+    required this.hasNature,
+    required this.purchasable,
+    required this.withinLimit,
+  });
 }
 
-class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
-  static const _proposalEmojis = ['🎁', '🍕', '🧃', '🍰', '🎵', '🪑', '📷', '🧊'];
+/// Panier de participation **intégré à l'onglet « Tickets »** : choisir des
+/// billets payants (par catégorie, ou à prix unique si l'event n'a pas de
+/// catégories) et/ou une contribution en nature, proposer un apport libre,
+/// puis valider via le bouton principal de la fiche (qui appelle [submit]).
+/// La partie payante ouvre le paiement ; la nature est confirmée directement.
+class EventCartPanel extends ConsumerStatefulWidget {
+  final EventModel event;
+  final ValueChanged<CartSummary>? onSummary;
+  const EventCartPanel({super.key, required this.event, this.onSummary});
 
-  final Map<String, int> _paid = {};   // categoryId → qté
+  @override
+  ConsumerState<EventCartPanel> createState() => EventCartPanelState();
+}
+
+class EventCartPanelState extends ConsumerState<EventCartPanel> {
+  static const _proposalEmojis = [
+    '🎁',
+    '🍕',
+    '🧃',
+    '🍰',
+    '🎵',
+    '🪑',
+    '📷',
+    '🧊',
+  ];
+
+  final Map<String, int> _paid = {}; // categoryId → qté
   // Contribution en nature : une seule par personne et par événement — pas de
   // quantité, un simple choix (ou aucun).
   String? _natureItemId;
-  final Map<String, int> _flat = {};   // 'flat' → qté (billet standard, sans catégorie)
+  final Map<String, int> _flat =
+      {}; // 'flat' → qté (billet standard, sans catégorie)
   PayMethod _method = PayMethod.wave;
   _Phase _phase = _Phase.cart;
   bool _submitting = false;
@@ -62,10 +94,38 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
 
   EventModel get event => widget.event;
 
+  CartSummary get summary => CartSummary(
+    inCartPhase: _phase == _Phase.cart,
+    submitting: _submitting,
+    total: _total,
+    paidAmount: _paidAmount,
+    hasNature: _natureItemId != null,
+    purchasable: _cats.isNotEmpty || _flatPrice != null || _items.isNotEmpty,
+    withinLimit: isWithinCartTicketLimit(event, _total),
+  );
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    widget.onSummary?.call(summary);
+  }
+
+  void _resetCart() {
+    setState(() {
+      _paid.clear();
+      _flat.clear();
+      _natureItemId = null;
+      _phase = _Phase.cart;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     _myProposal = widget.event.myInKindProposal;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onSummary?.call(summary);
+    });
     // Ouvre directement le formulaire si l'événement n'a pas de billets payants/items fixes
     // ou si une proposition précédente a été refusée/annulée.
     if (event.allowInKindProposals &&
@@ -77,18 +137,17 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
   }
 
   bool get _hasActiveProposal =>
-      _myProposal != null && (_myProposal!.isPending || _myProposal!.isAccepted);
+      _myProposal != null &&
+      (_myProposal!.isPending || _myProposal!.isAccepted);
 
   bool get _alreadyHasInKind =>
       (event.userParticipation?.isInKind ?? false) || _hasActiveProposal;
 
   // On garde les catégories/options ÉPUISÉES dans la liste pour les afficher
   // grisées (« plus de billets »), au lieu de les masquer.
-  List<TicketCategoryModel> get _cats => event.ticketCategories
-      .where((c) => c.price > 0 && c.onSale)
-      .toList();
-  List<ContributionItemModel> get _items =>
-      event.contributionItems.toList();
+  List<TicketCategoryModel> get _cats =>
+      event.ticketCategories.where((c) => c.price > 0 && c.onSale).toList();
+  List<ContributionItemModel> get _items => event.contributionItems.toList();
 
   // Event payant SANS catégories (prix unique) : le backend n'accepte une
   // ligne « flat » que dans ce cas (voir OrderView.flat_not_allowed).
@@ -102,6 +161,7 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
     }
     return null;
   }
+
   int? get _flatRemaining => event.maxParticipants != null
       ? event.maxParticipants! - event.participantsCount
       : null;
@@ -132,15 +192,14 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
   Future<void> _submitProposal() async {
     final title = _proposalTitleCtrl.text.trim();
     if (title.length < 2) {
-      TpToast.warning(
-        context,
-        'Décris ton apport en au moins 2 caractères.',
-      );
+      TpToast.warning(context, 'Décris ton apport en au moins 2 caractères.');
       return;
     }
     setState(() => _proposalBusy = true);
     try {
-      final created = await ref.read(eventServiceProvider).submitInKindProposal(
+      final created = await ref
+          .read(eventServiceProvider)
+          .submitInKindProposal(
             event.id,
             title: title,
             description: _proposalDescCtrl.text.trim(),
@@ -186,13 +245,16 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
     setState(() {
       if (next <= 0) {
         map.remove(id);
-      } else if (isWithinCartTicketLimit(event, _total - (map[id] ?? 0) + next)) {
+      } else if (isWithinCartTicketLimit(
+        event,
+        _total - (map[id] ?? 0) + next,
+      )) {
         map[id] = next;
       }
     });
   }
 
-  Future<void> _submit() async {
+  Future<void> submit() async {
     setState(() => _submitting = true);
     try {
       final items = <Map<String, dynamic>>[
@@ -203,7 +265,9 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
         if ((_flat['flat'] ?? 0) > 0)
           {'kind': 'flat', 'quantity': _flat['flat']},
       ];
-      final res = await ref.read(paymentServiceProvider).createOrder(
+      final res = await ref
+          .read(paymentServiceProvider)
+          .createOrder(
             eventId: event.id,
             items: items,
             method: _paidAmount > 0 ? _method : null,
@@ -216,13 +280,18 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
         // double commande si l'utilisateur retente _submit).
         _paymentId = res.paymentId;
         try {
-          await launchUrl(Uri.parse(res.redirectUrl!),
-              mode: LaunchMode.externalApplication);
+          await launchUrl(
+            Uri.parse(res.redirectUrl!),
+            mode: LaunchMode.externalApplication,
+          );
         } catch (e) {
           debugPrint('OrderCart: échec ouverture app de paiement — $e');
           if (mounted) {
-            TpToast.error(context, "Impossible d'ouvrir l'application de paiement. "
-                'Vérifie qu\'elle est installée, puis suis l\'état ici.');
+            TpToast.error(
+              context,
+              "Impossible d'ouvrir l'application de paiement. "
+              'Vérifie qu\'elle est installée, puis suis l\'état ici.',
+            );
           }
         }
         if (!mounted) return;
@@ -298,153 +367,120 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.tpBg,
-      body: SafeArea(
-        child: Column(children: [
-          _appBar(context),
-          Expanded(child: switch (_phase) {
-            _Phase.cart => _cartView(context),
-            _Phase.polling => _pollingView(context),
-            _Phase.success => _resultView(context, ok: true),
-            _Phase.failure => _resultView(context, ok: false),
-          }),
-        ]),
-      ),
-    );
+    return switch (_phase) {
+      _Phase.cart => _cartView(context),
+      _Phase.polling => _pollingView(context),
+      _Phase.success => _resultView(context, ok: true),
+      _Phase.failure => _resultView(context, ok: false),
+    };
   }
-
-  Widget _appBar(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(Sp.md, 12, Sp.md, 12),
-        child: Row(children: [
-          if (_phase == _Phase.cart) const TpBackButton(),
-          const SizedBox(width: 12),
-          Text('Je participe',
-              style: TextStyle(
-                  fontSize: 17, fontWeight: FontWeight.w900, color: context.tpInk)),
-        ]),
-      );
 
   Widget _cartView(BuildContext context) {
     final paidAmount = _paidAmount;
-    return Column(children: [
-      Expanded(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(Sp.md, 4, Sp.md, Sp.md),
-          children: [
-            if (_flatPrice != null) ...[
-              _sectionLabel(context, 'Billet'),
-              _qtyRow(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Sp.md, 0, Sp.md, Sp.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_flatPrice != null) ...[
+            _sectionLabel(context, 'Billet'),
+            _qtyRow(
+              context,
+              title: 'Entrée',
+              subtitle: formatFcfa(_flatPrice!),
+              qty: _flat['flat'] ?? 0,
+              soldOut: _flatRemaining != null && _flatRemaining! <= 0,
+              maxQty: _flatRemaining,
+              onMinus: () => _bump(_flat, 'flat', -1),
+              onPlus: () => _bump(_flat, 'flat', 1),
+            ),
+            const SizedBox(height: 14),
+          ] else if (_cats.isNotEmpty) ...[
+            _sectionLabel(context, 'Billets'),
+            ..._cats.map(
+              (c) => _qtyRow(
                 context,
-                title: 'Entrée',
-                subtitle: formatFcfa(_flatPrice!),
-                qty: _flat['flat'] ?? 0,
-                soldOut: _flatRemaining != null && _flatRemaining! <= 0,
-                maxQty: _flatRemaining,
-                onMinus: () => _bump(_flat, 'flat', -1),
-                onPlus: () => _bump(_flat, 'flat', 1),
+                title: c.name,
+                subtitle: formatFcfa(c.price),
+                qty: _paid[c.id] ?? 0,
+                soldOut: c.isSoldOut,
+                maxQty: c.remaining,
+                onMinus: () => _bump(_paid, c.id, -1),
+                onPlus: () => _bump(_paid, c.id, 1),
               ),
-              const SizedBox(height: 14),
-            ] else if (_cats.isNotEmpty) ...[
-              _sectionLabel(context, 'Billets'),
-              ..._cats.map((c) => _qtyRow(
-                    context,
-                    title: c.name,
-                    subtitle: formatFcfa(c.price),
-                    qty: _paid[c.id] ?? 0,
-                    soldOut: c.isSoldOut,
-                    maxQty: c.remaining,
-                    onMinus: () => _bump(_paid, c.id, -1),
-                    onPlus: () => _bump(_paid, c.id, 1),
-                  )),
-              const SizedBox(height: 14),
-            ],
-            if (_items.isNotEmpty) ...[
-              _sectionLabel(context, 'Contribuer en nature'),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  _alreadyHasInKind
-                      ? 'Tu as déjà une contribution en nature active sur cet événement.'
-                      : 'Une seule contribution possible par personne',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: _alreadyHasInKind ? kWarning : context.tpInkMute,
-                  ),
+            ),
+            const SizedBox(height: 14),
+          ],
+          if (_items.isNotEmpty) ...[
+            _sectionLabel(context, 'Contribuer en nature'),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                _alreadyHasInKind
+                    ? 'Tu as déjà une contribution en nature active sur cet événement.'
+                    : 'Une seule contribution possible par personne',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: _alreadyHasInKind ? kWarning : context.tpInkMute,
                 ),
               ),
-              ..._items.map((i) => _natureRow(context, i)),
-            ],
-            if (event.allowInKindProposals || _myProposal != null) ...[
-              const SizedBox(height: 12),
-              _sectionLabel(context, 'Proposer un apport en nature'),
-              _proposalSection(context),
-            ],
-            if (_cats.isNotEmpty || _flatPrice != null || _items.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                event.maxTicketsPerUserPerEvent == null
-                    ? '$_total billet${_total > 1 ? 's' : ''} sélectionné${_total > 1 ? 's' : ''}'
-                    : '$_total/${event.maxTicketsPerUserPerEvent} billet${_total > 1 ? 's' : ''} sélectionné${_total > 1 ? 's' : ''}',
-                style: TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w700, color: context.tpInkMute),
-              ),
-            ],
-            if (paidAmount > 0) ...[
-              const SizedBox(height: 18),
-              _sectionLabel(context, 'Moyen de paiement'),
-              ...PayMethod.values.map((m) => _methodTile(context, m)),
-            ],
+            ),
+            ..._items.map((i) => _natureRow(context, i)),
           ],
-        ),
-      ),
-      if (_cats.isNotEmpty || _flatPrice != null || _items.isNotEmpty)
-        _bottomBar(context, paidAmount),
-    ]);
-  }
-
-  Widget _bottomBar(BuildContext context, int paidAmount) {
-    final enabled = _total >= 1 &&
-      isWithinCartTicketLimit(event, _total) &&
-      !_submitting;
-    final label = paidAmount > 0
-        ? 'Payer ${formatFcfa(paidAmount)}'
-        : (_total > 0 ? 'Confirmer ma participation' : 'Sélectionne un billet');
-    return Container(
-      padding: const EdgeInsets.fromLTRB(Sp.md, 12, Sp.md, Sp.md),
-      decoration: BoxDecoration(
-        color: context.tpCard,
-        boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 12, offset: Offset(0, -2))],
-      ),
-      child: TpButton(
-        label: label,
-        fullWidth: true,
-        state: _submitting
-            ? TpButtonState.loading
-            : (enabled ? TpButtonState.idle : TpButtonState.disabled),
-        onPressed: enabled ? _submit : null,
+          if (event.allowInKindProposals || _myProposal != null) ...[
+            const SizedBox(height: 12),
+            _sectionLabel(context, 'Proposer un apport en nature'),
+            _proposalSection(context),
+          ],
+          if (_cats.isNotEmpty || _flatPrice != null || _items.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              event.maxTicketsPerUserPerEvent == null
+                  ? '$_total billet${_total > 1 ? 's' : ''} sélectionné${_total > 1 ? 's' : ''}'
+                  : '$_total/${event.maxTicketsPerUserPerEvent} billet${_total > 1 ? 's' : ''} sélectionné${_total > 1 ? 's' : ''}',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: context.tpInkMute,
+              ),
+            ),
+          ],
+          if (paidAmount > 0) ...[
+            const SizedBox(height: 18),
+            _sectionLabel(context, 'Moyen de paiement'),
+            ...PayMethod.values.map((m) => _methodTile(context, m)),
+          ],
+        ],
       ),
     );
   }
 
   Widget _sectionLabel(BuildContext context, String t) => Padding(
-        padding: const EdgeInsets.only(bottom: 8, top: 4),
-        child: Text(t,
-            style: TextStyle(
-                fontSize: 13, fontWeight: FontWeight.w900, color: context.tpInkSub)),
-      );
+    padding: const EdgeInsets.only(bottom: 8, top: 4),
+    child: Text(
+      t,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w900,
+        color: context.tpInkSub,
+      ),
+    ),
+  );
 
-  Widget _qtyRow(BuildContext context,
-      {required String title,
-      required String subtitle,
-      required int qty,
-      required VoidCallback onMinus,
-      required VoidCallback onPlus,
-      bool soldOut = false,
-      int? maxQty}) {
+  Widget _qtyRow(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required int qty,
+    required VoidCallback onMinus,
+    required VoidCallback onPlus,
+    bool soldOut = false,
+    int? maxQty,
+  }) {
     // + bloqué si épuisé, si on atteint la limite globale, ou le stock de la ligne.
-    final canAdd = !soldOut &&
+    final canAdd =
+        !soldOut &&
         isWithinCartTicketLimit(event, _total + 1) &&
         (maxQty == null || qty < maxQty);
     return Opacity(
@@ -456,40 +492,77 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
           color: context.tpCard,
           borderRadius: BorderRadius.circular(Radii.md),
           border: Border.all(
-              color: qty > 0 ? kPrimary : context.tpInkMute.withValues(alpha: 0.12),
-              width: qty > 0 ? 1.4 : 1),
+            color: qty > 0
+                ? kPrimary
+                : context.tpInkMute.withValues(alpha: 0.12),
+            width: qty > 0 ? 1.4 : 1,
+          ),
         ),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title,
-                  maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 14.5, fontWeight: FontWeight.w800, color: context.tpInk)),
-              Text(soldOut ? 'Plus de billets disponibles' : subtitle,
-                  style: TextStyle(
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                      color: context.tpInk,
+                    ),
+                  ),
+                  Text(
+                    soldOut ? 'Plus de billets disponibles' : subtitle,
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: soldOut ? kError : context.tpInkSub)),
-            ]),
-          ),
-          if (soldOut)
-            Text('Épuisé',
-                style: TextStyle(
-                    fontSize: 12.5, fontWeight: FontWeight.w900, color: kError))
-          else ...[
-            _stepBtn(context, '−', qty > 0 ? onMinus : null, label: 'Retirer $title'),
-            SizedBox(
-              width: 30,
-              child: Center(
-                child: Text('$qty',
-                    style: TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.w900, color: context.tpInk)),
+                      color: soldOut ? kError : context.tpInkSub,
+                    ),
+                  ),
+                ],
               ),
             ),
-            _stepBtn(context, '+', canAdd ? onPlus : null, label: 'Ajouter $title'),
+            if (soldOut)
+              Text(
+                'Épuisé',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w900,
+                  color: kError,
+                ),
+              )
+            else ...[
+              _stepBtn(
+                context,
+                '−',
+                qty > 0 ? onMinus : null,
+                label: 'Retirer $title',
+              ),
+              SizedBox(
+                width: 30,
+                child: Center(
+                  child: Text(
+                    '$qty',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: context.tpInk,
+                    ),
+                  ),
+                ),
+              ),
+              _stepBtn(
+                context,
+                '+',
+                canAdd ? onPlus : null,
+                label: 'Ajouter $title',
+              ),
+            ],
           ],
-        ]),
+        ),
       ),
     );
   }
@@ -515,38 +588,63 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
             color: context.tpCard,
             borderRadius: BorderRadius.circular(Radii.md),
             border: Border.all(
-                color: selected ? kPrimary : context.tpInkMute.withValues(alpha: 0.12),
-                width: selected ? 1.4 : 1),
+              color: selected
+                  ? kPrimary
+                  : context.tpInkMute.withValues(alpha: 0.12),
+              width: selected ? 1.4 : 1,
+            ),
           ),
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${i.emoji} ${i.name}',
-                    maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 14.5, fontWeight: FontWeight.w800, color: context.tpInk)),
-                Text(
-                  soldOut
-                      ? 'Plus disponible'
-                      : blocked
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${i.emoji} ${i.name}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: context.tpInk,
+                      ),
+                    ),
+                    Text(
+                      soldOut
+                          ? 'Plus disponible'
+                          : blocked
                           ? 'Contribution en nature déjà active'
                           : (i.categoryName != null
-                              ? 'Billet ${i.categoryName} · à apporter'
-                              : 'À apporter'),
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: soldOut ? kError : context.tpInkSub),
+                                ? 'Billet ${i.categoryName} · à apporter'
+                                : 'À apporter'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: soldOut ? kError : context.tpInkSub,
+                      ),
+                    ),
+                  ],
                 ),
-              ]),
-            ),
-            if (soldOut)
-              Text('Épuisé',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: kError))
-            else
-              Icon(selected ? PhosphorIcons.checkCircle(PhosphorIconsStyle.fill) : PhosphorIcons.circle(),
-                  color: selected ? kPrimary : context.tpInkMute),
-          ]),
+              ),
+              if (soldOut)
+                Text(
+                  'Épuisé',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                    color: kError,
+                  ),
+                )
+              else
+                Icon(
+                  selected
+                      ? PhosphorIcons.checkCircle(PhosphorIconsStyle.fill)
+                      : PhosphorIcons.circle(),
+                  color: selected ? kPrimary : context.tpInkMute,
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -581,8 +679,10 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
                   ),
                 ),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: kWarning.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(Radii.sm),
@@ -746,8 +846,9 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: (p.isRejected ? kError : context.tpInkMute)
-                    .withValues(alpha: 0.08),
+                color: (p.isRejected ? kError : context.tpInkMute).withValues(
+                  alpha: 0.08,
+                ),
                 borderRadius: BorderRadius.circular(Radii.sm),
               ),
               child: Text(
@@ -864,8 +965,7 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
             TpButton(
               label: 'Envoyer ma proposition',
               fullWidth: true,
-              state:
-                  _proposalBusy ? TpButtonState.loading : TpButtonState.idle,
+              state: _proposalBusy ? TpButtonState.loading : TpButtonState.idle,
               onPressed: _proposalBusy ? null : _submitProposal,
             ),
           ],
@@ -874,35 +974,44 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
     );
   }
 
-  Widget _stepBtn(BuildContext context, String s, VoidCallback? onTap, {required String label}) =>
-      Semantics(
-        button: true,
-        label: label,
-        enabled: onTap != null,
-        child: GestureDetector(
-          onTap: onTap,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Center(
-              child: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: onTap == null ? context.tpBg : kPrimary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(Radii.tag),
-                ),
-                alignment: Alignment.center,
-                child: Text(s,
-                    style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                        color: onTap == null ? context.tpInkMute : kPrimary)),
+  Widget _stepBtn(
+    BuildContext context,
+    String s,
+    VoidCallback? onTap, {
+    required String label,
+  }) => Semantics(
+    button: true,
+    label: label,
+    enabled: onTap != null,
+    child: GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Center(
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: onTap == null
+                  ? context.tpBg
+                  : kPrimary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(Radii.tag),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              s,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: onTap == null ? context.tpInkMute : kPrimary,
               ),
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _methodTile(BuildContext context, PayMethod m) {
     final active = _method == m;
@@ -915,101 +1024,160 @@ class _OrderCartScreenState extends ConsumerState<OrderCartScreen> {
           color: context.tpCard,
           borderRadius: BorderRadius.circular(Radii.md),
           border: Border.all(
-              color: active ? kPrimary : context.tpInkMute.withValues(alpha: 0.15),
-              width: active ? 1.6 : 1),
-        ),
-        child: Row(children: [
-          PayMethodLogo(method: m),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(m.label,
-                style: TextStyle(
-                    fontSize: 15, fontWeight: FontWeight.w800, color: context.tpInk)),
+            color: active
+                ? kPrimary
+                : context.tpInkMute.withValues(alpha: 0.15),
+            width: active ? 1.6 : 1,
           ),
-          Icon(active ? PhosphorIcons.checkCircle(PhosphorIconsStyle.fill) : PhosphorIcons.circle(),
-              color: active ? kPrimary : context.tpInkMute),
-        ]),
+        ),
+        child: Row(
+          children: [
+            PayMethodLogo(method: m),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                m.label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: context.tpInk,
+                ),
+              ),
+            ),
+            Icon(
+              active
+                  ? PhosphorIcons.checkCircle(PhosphorIconsStyle.fill)
+                  : PhosphorIcons.circle(),
+              color: active ? kPrimary : context.tpInkMute,
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _pollingView(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(Sp.lg),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const CircularProgressIndicator(),
-          const SizedBox(height: 22),
-          Text('Paiement en cours…',
-              style: TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.w900, color: context.tpInk)),
-          const SizedBox(height: 8),
-          Text(
-            'Valide le paiement dans ton application ${_method.label}, puis reviens ici.',
-            textAlign: TextAlign.center,
+    padding: const EdgeInsets.all(Sp.lg),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const CircularProgressIndicator(),
+        const SizedBox(height: 22),
+        Text(
+          'Paiement en cours…',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w900,
+            color: context.tpInk,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Valide le paiement dans ton application ${_method.label}, puis reviens ici.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: context.tpInkSub,
+            height: 1.5,
+          ),
+        ),
+        const SizedBox(height: 24),
+        TextButton(
+          onPressed: _checkNow,
+          child: Text(
+            "J'ai payé — vérifier",
             style: TextStyle(
-                fontSize: 14, fontWeight: FontWeight.w600, color: context.tpInkSub, height: 1.5),
+              fontSize: 14,
+              fontWeight: FontWeight.w900,
+              color: kPrimary,
+            ),
           ),
-          const SizedBox(height: 24),
-          TextButton(
-            onPressed: _checkNow,
-            child: Text("J'ai payé — vérifier",
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: kPrimary)),
-          ),
-        ]),
-      );
+        ),
+      ],
+    ),
+  );
 
   Widget _resultView(BuildContext context, {required bool ok}) => Padding(
-        padding: const EdgeInsets.all(Sp.lg),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Container(
-            width: 84,
-            height: 84,
-            decoration: BoxDecoration(
-                color: (ok ? kSuccess : kError).withValues(alpha: 0.15),
-                shape: BoxShape.circle),
-            child: Icon(ok ? PhosphorIconsBold.check : PhosphorIconsBold.x,
-                color: ok ? kSuccess : kError, size: 44),
+    padding: const EdgeInsets.all(Sp.lg),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 84,
+          height: 84,
+          decoration: BoxDecoration(
+            color: (ok ? kSuccess : kError).withValues(alpha: 0.15),
+            shape: BoxShape.circle,
           ),
-          const SizedBox(height: 20),
-          Text(ok ? 'C\'est validé' : 'Paiement non abouti',
-              style: TextStyle(
-                  fontSize: 20, fontWeight: FontWeight.w900, color: context.tpInk)),
-          const SizedBox(height: 8),
+          child: Icon(
+            ok ? PhosphorIconsBold.check : PhosphorIconsBold.x,
+            color: ok ? kSuccess : kError,
+            size: 44,
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          ok ? 'C\'est validé' : 'Paiement non abouti',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w900,
+            color: context.tpInk,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          ok
+              ? 'Tes billets sont disponibles dans « Mes billets ».'
+              : 'Aucun montant n\'a été débité, ou le paiement a expiré. Tu peux réessayer.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: context.tpInkSub,
+            height: 1.5,
+          ),
+        ),
+        if (ok) ...[
+          const SizedBox(height: 6),
           Text(
-            ok
-                ? 'Tes billets sont disponibles dans « Mes billets ».'
-                : 'Aucun montant n\'a été débité, ou le paiement a expiré. Tu peux réessayer.',
+            'Un reçu t\'a été envoyé par email',
             textAlign: TextAlign.center,
             style: TextStyle(
-                fontSize: 14, fontWeight: FontWeight.w600, color: context.tpInkSub, height: 1.5),
-          ),
-          if (ok) ...[
-            const SizedBox(height: 6),
-            Text('Un reçu t\'a été envoyé par email',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: 12.5, fontWeight: FontWeight.w600, color: context.tpInkMute)),
-          ],
-          const SizedBox(height: 26),
-          TpButton(
-            label: ok ? 'Voir mes billets' : 'Réessayer',
-            fullWidth: true,
-            variant: ok ? TpButtonVariant.gradient : TpButtonVariant.outline,
-            onPressed: () {
-              if (ok) {
-                context.pushReplacement('/my-tickets');
-              } else {
-                setState(() => _phase = _Phase.cart);
-              }
-            },
-          ),
-          if (!ok) ...[
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () => context.pop(),
-              child: Text('Annuler',
-                  style: TextStyle(fontWeight: FontWeight.w800, color: context.tpInkSub)),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: context.tpInkMute,
             ),
-          ],
-        ]),
-      );
+          ),
+        ],
+        const SizedBox(height: 26),
+        TpButton(
+          label: ok ? 'Voir mes billets' : 'Réessayer',
+          fullWidth: true,
+          variant: ok ? TpButtonVariant.gradient : TpButtonVariant.outline,
+          onPressed: () {
+            if (ok) {
+              context.push('/my-tickets');
+              _resetCart();
+            } else {
+              setState(() => _phase = _Phase.cart);
+            }
+          },
+        ),
+        if (!ok) ...[
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: _resetCart,
+            child: Text(
+              'Annuler',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: context.tpInkSub,
+              ),
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
 }

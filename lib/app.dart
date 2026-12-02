@@ -12,6 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/api/api_client.dart';
 import 'core/providers/auth_provider.dart';
 import 'core/providers/call_history_provider.dart';
+import 'core/providers/chat_provider.dart';
+import 'core/providers/co_organizer_provider.dart';
 import 'core/providers/notification_provider.dart';
 import 'core/providers/event_provider.dart';
 import 'core/providers/theme_provider.dart';
@@ -19,6 +21,8 @@ import 'core/providers/ticket_provider.dart';
 import 'core/router/app_router.dart';
 import 'core/services/call_readiness_service.dart';
 import 'core/services/call_service.dart';
+import 'core/services/channel_attribution.dart';
+import 'core/services/support_service.dart';
 import 'core/services/user_channel_service.dart';
 import 'theme/app_theme.dart';
 import 'dart:async';
@@ -73,8 +77,11 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
             'Autorise les notifications dans les réglages pour recevoir les appels.',
       });
       // Android 14+ : autorisation d'affichage plein écran (full-screen intent).
+      // Demandée automatiquement une seule fois ; ensuite via Paramètres >
+      // Appels en arrière-plan (sinon la page système revient à chaque démarrage).
       final canFull = await FlutterCallkitIncoming.canUseFullScreenIntent();
-      if (canFull == false) {
+      if (canFull == false &&
+          await CallReadinessService.shouldAutoAskFullScreenIntent()) {
         await FlutterCallkitIncoming.requestFullIntentPermission();
       }
     } catch (_) {}
@@ -196,8 +203,8 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
   /// téléphone n'est pas encore exempté d'optimisation batterie (Android, et
   /// tant que l'utilisateur n'a pas désactivé le rappel).
   Future<void> _maybePromptCallReadiness() async {
+    // shouldAutoPrompt pose lui-même le drapeau « déjà proposé » (une fois).
     if (!await CallReadinessService.shouldAutoPrompt()) return;
-    await CallReadinessService.markAutoPrompted();
     // Laisser la redirection post-login atterrir (sur /feed) avant de pousser.
     await Future.delayed(const Duration(milliseconds: 1400));
     if (!mounted) return;
@@ -244,6 +251,8 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
       _maybeRefreshUser(message);
       _maybeRefreshTickets(message);
       _maybeRefreshCalls(message);
+      _maybeRefreshProfileBadge(message);
+      _maybeResyncChatThread(message);
     });
 
     // Background: user taps a notification from the system tray → navigate + refresh
@@ -252,6 +261,8 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
       _maybeRefreshUser(message);
       _maybeRefreshTickets(message);
       _maybeRefreshCalls(message);
+      _maybeRefreshProfileBadge(message);
+      _maybeResyncChatThread(message);
       _navigateFromMessage(message);
     });
 
@@ -262,6 +273,8 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
       _maybeRefreshUser(message);
       _maybeRefreshTickets(message);
       _maybeRefreshCalls(message);
+      _maybeRefreshProfileBadge(message);
+      _maybeResyncChatThread(message);
       // Use addPostFrameCallback to ensure the router is ready
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _navigateFromMessage(message);
@@ -295,6 +308,24 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
         ref.invalidate(myTicketProvider(eventId));
       }
     }
+  }
+
+  // Message reçu pour une salle dont la conversation est en mémoire : on force
+  // un rattrapage REST (le WebSocket de la salle a pu être coupé par l'OS sans
+  // qu'on le sache → sinon le message n'apparaît qu'au redémarrage de l'app).
+  void _maybeResyncChatThread(RemoteMessage message) {
+    if ((message.data['type'] ?? '').toString() != 'new_message') return;
+    final roomId = (message.data['room_id'] ?? '').toString();
+    if (roomId.isEmpty || !ref.exists(chatThreadProvider(roomId))) return;
+    ref.read(chatThreadProvider(roomId).notifier).resync();
+  }
+
+  // Bulle de l'onglet Profil : resynchronise les compteurs qui ne viennent pas
+  // de la liste des notifications (support, invitations co-organisateur).
+  void _maybeRefreshProfileBadge(RemoteMessage message) {
+    final type = (message.data['type'] ?? '').toString();
+    if (type == 'support_reply') ref.invalidate(supportUnreadProvider);
+    if (type == 'co_org_invite') ref.invalidate(coOrganizerInvitationsProvider);
   }
 
   // Appel manqué reçu → rafraîchit l'historique et donc la pastille du header.
@@ -344,6 +375,9 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
 
   void _handleDeepLink(Uri uri) {
     if (!mounted) return;
+    // Lien de suivi promoteur (?src=) : mémorisé pour attribuer l'achat.
+    final eventId = deepLinkEventId(uri);
+    if (eventId != null) ChannelAttribution.recordFromUri(eventId, uri);
     final route = parseDeepLinkRoute(uri);
     if (route != null) {
       _pushRoute(route);
@@ -388,6 +422,21 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
           return;
         }
 
+      case 'resale_interest':
+        final listingId = data['listing_id'];
+        if (listingId != null) { _pushRoute('/resale/$listingId'); return; }
+        _pushRoute('/resale'); return;
+
+      case 'transfer_approval':
+        final eventId = data['event_id'];
+        if (data['screen'] == 'transfer_requests' && eventId != null) {
+          _pushRoute('/event/$eventId/transfer-requests', extra: {'title': ''});
+          return;
+        }
+        _pushRoute('/my-tickets'); return;
+
+      case 'transfer_approved':
+      case 'transfer_rejected':
       case 'ticket_transferred':
       case 'waitlist_promoted':
       case 'in_kind_accepted':
@@ -445,6 +494,15 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
 /// Convertit un URI deep link (`trackparty://event/{id}[/scan]?invite=CODE` ou
 /// `https://trackparty.ci/event/{id}[/scan]?invite=CODE`) en route interne
 /// GoRouter, ou `null` si l'URI ne correspond à aucune route gérée.
+/// Identifiant d'événement d'un deep link `…/event/{id}…`, sinon null.
+String? deepLinkEventId(Uri uri) {
+  final segments = [
+    if (uri.scheme == 'trackparty' && uri.host.isNotEmpty) uri.host,
+    ...uri.pathSegments.where((s) => s.isNotEmpty),
+  ];
+  return (segments.length >= 2 && segments[0] == 'event') ? segments[1] : null;
+}
+
 String? parseDeepLinkRoute(Uri uri) {
   final segments = [
     if (uri.scheme == 'trackparty' && uri.host.isNotEmpty) uri.host,

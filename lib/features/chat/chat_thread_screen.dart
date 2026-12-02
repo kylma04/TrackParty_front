@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -106,6 +107,9 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
 
     // Écouter les events de typing du WS
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Si le thread était déjà en mémoire (même salle ouverte plus bas dans la
+      // pile, ex. ouverture depuis une notif), on rattrape les messages manqués.
+      ref.read(chatThreadProvider(widget.roomId).notifier).resync();
       final ws = ref.read(chatWebSocketServiceProvider(widget.roomId));
       _typingSub = ws.typing.listen((e) {
         if (!mounted) return;
@@ -209,12 +213,39 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
   Future<void> _pickImage() async {
     final picked = await _picker.pickMultiImage(imageQuality: 80);
     if (picked.isEmpty || !mounted) return;
+    await _openImagePreview(picked.map((f) => File(f.path)).toList());
+  }
 
+  /// Prise de photo directe (comme WhatsApp) → même écran d'aperçu / édition
+  /// / légende que pour la galerie.
+  Future<void> _takePhoto() async {
+    XFile? shot;
+    try {
+      shot = await _picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 80,
+        preferredCameraDevice: CameraDevice.rear,
+      );
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      TpToast.warning(
+        context,
+        e.code == 'camera_access_denied'
+            ? 'Accès à l\'appareil photo refusé — autorise-le dans les réglages.'
+            : 'Appareil photo indisponible.',
+      );
+      return;
+    }
+    if (shot == null || !mounted) return;
+    await _openImagePreview([File(shot.path)]);
+  }
+
+  Future<void> _openImagePreview(List<File> files) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => MultiImagePreviewScreen(
           roomId: widget.roomId,
-          files: picked.map((f) => File(f.path)).toList(),
+          files: files,
           attachEvent: _attachEvent,
         ),
       ),
@@ -1185,7 +1216,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                     // Image picker
                     if (!hasText)
                       Semantics(
-                        button: true, label: 'Joindre une image',
+                        button: true, label: 'Choisir des photos dans la galerie',
                         child: GestureDetector(
                           onTap: _pickImage,
                           child: Padding(
@@ -1222,6 +1253,22 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                             hintStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.tpInkMute),
                             border: InputBorder.none,
                             isDense: true,
+                            // Appareil photo dans le champ (comme WhatsApp),
+                            // masqué dès qu'on écrit.
+                            suffixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                            suffixIcon: hasText
+                                ? null
+                                : Semantics(
+                                    button: true, label: 'Prendre une photo',
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: _takePhoto,
+                                      child: SizedBox(
+                                        width: 40, height: 40,
+                                        child: Icon(PhosphorIcons.camera(), color: context.tpInkSub, size: 21),
+                                      ),
+                                    ),
+                                  ),
                           ),
                           onSubmitted: (_) => _sendText(),
                           textInputAction: TextInputAction.send,
@@ -1738,7 +1785,7 @@ class _MessageBubble extends ConsumerWidget {
     Widget content;
     if (message.isImage) {
       final urls = (imageGroup ?? [message]).map((m) => m.imageUrl).whereType<String>().toList();
-      content = _ImageContent(
+      content = ChatImageContent(
         imageUrls: urls,
         isMe: isMe,
         onTapIndex: (i) => Navigator.of(context).push(
@@ -1746,7 +1793,7 @@ class _MessageBubble extends ConsumerWidget {
         ),
       );
     } else if (message.isVoice) {
-      content = _VoiceContent(
+      content = ChatVoiceContent(
         voiceUrl: message.voiceUrl,
         duration: message.voiceDuration ?? 0,
         isMe: isMe,
@@ -1959,11 +2006,11 @@ class _TextContentState extends State<_TextContent> {
 
 // ── Contenu image ─────────────────────────────────────────────────────────────
 
-class _ImageContent extends StatelessWidget {
+class ChatImageContent extends StatelessWidget {
   final List<String> imageUrls;
   final bool isMe;
   final ValueChanged<int> onTapIndex;
-  const _ImageContent({required this.imageUrls, required this.isMe, required this.onTapIndex});
+  const ChatImageContent({super.key, required this.imageUrls, required this.isMe, required this.onTapIndex});
 
   static const _maxTiles = 4;
 
@@ -2148,7 +2195,7 @@ class _AutoAspectImageState extends State<_AutoAspectImage> {
 
 // ── Contenu note vocale ───────────────────────────────────────────────────────
 
-class _VoiceContent extends StatefulWidget {
+class ChatVoiceContent extends StatefulWidget {
   final String? voiceUrl;
   final int duration;
   final bool isMe;
@@ -2157,7 +2204,8 @@ class _VoiceContent extends StatefulWidget {
   /// amplitudes audio côté serveur, donc le tracé n'est pas fidèle au son.
   final String seed;
 
-  const _VoiceContent({
+  const ChatVoiceContent({
+    super.key,
     required this.voiceUrl,
     required this.duration,
     required this.isMe,
@@ -2165,10 +2213,10 @@ class _VoiceContent extends StatefulWidget {
   });
 
   @override
-  State<_VoiceContent> createState() => _VoiceContentState();
+  State<ChatVoiceContent> createState() => _ChatVoiceContentState();
 }
 
-class _VoiceContentState extends State<_VoiceContent> {
+class _ChatVoiceContentState extends State<ChatVoiceContent> {
   static const _barCount = 28;
 
   final _player   = AudioPlayer();
@@ -2837,7 +2885,7 @@ class _AnnouncementBubble extends ConsumerWidget {
           if (message.voiceUrl != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: _VoiceContent(
+              child: ChatVoiceContent(
                 voiceUrl: message.voiceUrl,
                 duration: message.voiceDuration ?? 0,
                 isMe: false,

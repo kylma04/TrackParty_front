@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/tp_guest_stepper.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -21,7 +22,11 @@ import '../../widgets/tp_toast.dart';
 class EventInviteScreen extends ConsumerStatefulWidget {
   final String eventId;
   final String eventTitle;
-  const EventInviteScreen({super.key, required this.eventId, required this.eventTitle});
+  const EventInviteScreen({
+    super.key,
+    required this.eventId,
+    required this.eventTitle,
+  });
 
   @override
   ConsumerState<EventInviteScreen> createState() => _EventInviteScreenState();
@@ -40,6 +45,7 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
   final Set<String> _loadingSources = {};
   final Set<String> _selected = {};
   bool _sending = false;
+  int? _guests; // null = défaut de l'événement
 
   EventInviteLink? _link;
   bool _linkLoading = true;
@@ -63,13 +69,13 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
   }
 
   Future<void> _loadSource(String source) async {
-    if (_bySource.containsKey(source) || _loadingSources.contains(source)) return;
+    if (_bySource.containsKey(source) || _loadingSources.contains(source))
+      return;
     setState(() => _loadingSources.add(source));
     try {
-      final list = await ref.read(invitationServiceProvider).getInviteCandidates(
-            eventId: widget.eventId,
-            source: source,
-          );
+      final list = await ref
+          .read(invitationServiceProvider)
+          .getInviteCandidates(eventId: widget.eventId, source: source);
       if (mounted) setState(() => _bySource[source] = list);
     } catch (_) {
       if (mounted) setState(() => _bySource[source] = []);
@@ -80,7 +86,9 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
 
   Future<void> _loadLink() async {
     try {
-      final link = await ref.read(invitationServiceProvider).getInviteLink(widget.eventId);
+      final link = await ref
+          .read(invitationServiceProvider)
+          .getInviteLink(widget.eventId);
       if (mounted) setState(() => _link = link);
     } catch (_) {
       // pas de lien → on laissera proposer la création
@@ -97,9 +105,12 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
   }
 
   void _selectAll(String source) {
-    final invitables =
-        (_bySource[source] ?? []).where((c) => c.isInvitable).map((c) => c.id).toList();
-    final allSelected = invitables.isNotEmpty && invitables.every(_selected.contains);
+    final invitables = (_bySource[source] ?? [])
+        .where((c) => c.isInvitable)
+        .map((c) => c.id)
+        .toList();
+    final allSelected =
+        invitables.isNotEmpty && invitables.every(_selected.contains);
     setState(() {
       if (allSelected) {
         _selected.removeAll(invitables);
@@ -113,9 +124,12 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
     if (_selected.isEmpty || _sending) return;
     setState(() => _sending = true);
     try {
-      final res = await ref.read(invitationServiceProvider).bulkInviteToEvent(
+      final res = await ref
+          .read(invitationServiceProvider)
+          .bulkInviteToEvent(
             eventId: widget.eventId,
             userIds: _selected.toList(),
+            guestsAllowed: _guests,
           );
       if (!mounted) return;
       final buf = StringBuffer('${res.invitedCount} invitation(s) envoyée(s)');
@@ -127,7 +141,10 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() => _sending = false);
-      TpToast.error(context, e is ApiException ? e.message : 'Invitation impossible.');
+      TpToast.error(
+        context,
+        e is ApiException ? e.message : 'Invitation impossible.',
+      );
     }
   }
 
@@ -141,7 +158,10 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
       if (mounted) setState(() => _link = link);
     } catch (e) {
       if (mounted) {
-        TpToast.error(context, e is ApiException ? e.message : 'Action impossible.');
+        TpToast.error(
+          context,
+          e is ApiException ? e.message : 'Action impossible.',
+        );
       }
     } finally {
       if (mounted) setState(() => _linkBusy = false);
@@ -151,7 +171,9 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
   Future<void> _deactivate() async {
     setState(() => _linkBusy = true);
     try {
-      await ref.read(invitationServiceProvider).deactivateInviteLink(widget.eventId);
+      await ref
+          .read(invitationServiceProvider)
+          .deactivateInviteLink(widget.eventId);
       if (mounted) setState(() => _link = null);
     } catch (_) {
       // ignore
@@ -202,12 +224,42 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
           ? null
           : SafeArea(
               minimum: const EdgeInsets.fromLTRB(Sp.md, 8, Sp.md, 8),
-              child: TpButton(
-                label: 'Inviter (${_selected.length})',
-                fullWidth: true,
-                state: _sending ? TpButtonState.loading : TpButtonState.idle,
-                onPressed: _sending ? null : _send,
-              ),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  Icon(PhosphorIcons.usersThree(), color: kViolet, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _guests == null
+                          ? 'Accompagnants : réglage de l\'événement'
+                          : 'Accompagnants : ${guestsLabel(_guests!)} par invité',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.tpInkSub),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      final n = await showGuestCountSheet(
+                        context,
+                        title: 'Accompagnants pour ces invités',
+                        subtitle: 'Chaque invité pourra prendre son billet et ceux de ses accompagnants.',
+                        max: 10,
+                        initial: _guests ?? 0,
+                        confirmLabel: 'Valider',
+                        forSelf: false,
+                      );
+                      if (n != null && mounted) setState(() => _guests = n);
+                    },
+                    child: const Text('Modifier', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ]),
+                const SizedBox(height: 4),
+                TpButton(
+                  label: 'Inviter (${_selected.length})',
+                  fullWidth: true,
+                  state: _sending ? TpButtonState.loading : TpButtonState.idle,
+                  onPressed: _sending ? null : _send,
+                ),
+              ]),
             ),
     );
   }
@@ -227,38 +279,59 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
           const SizedBox(width: 10),
           Expanded(
             child: _linkLoading
-                ? Text('Lien d\'invitation…',
-                    style: TextStyle(fontSize: 13, color: context.tpInkSub))
+                ? Text(
+                    'Lien d\'invitation…',
+                    style: TextStyle(fontSize: 13, color: context.tpInkSub),
+                  )
                 : (_link == null
-                    ? Text('Crée un lien à partager (WhatsApp, story…)',
-                        style: TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w600, color: context.tpInk))
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Lien actif · ${_link!.usesCount} utilisation(s)',
+                      ? Text(
+                          'Crée un lien à partager (WhatsApp, story…)',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: context.tpInk,
+                          ),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Lien actif · ${_link!.usesCount} utilisation(s)',
                               style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: context.tpInk)),
-                          Text(_link!.webUrl,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: context.tpInk,
+                              ),
+                            ),
+                            Text(
+                              _link!.webUrl,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11, color: context.tpInkSub)),
-                        ],
-                      )),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: context.tpInkSub,
+                              ),
+                            ),
+                          ],
+                        )),
           ),
           const SizedBox(width: 8),
           if (_linkBusy)
             const SizedBox(
-                width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
           else if (_link == null)
             _miniBtn('Créer', () => _createOrRegenerate())
           else ...[
             _iconBtn(PhosphorIcons.copy(), _copyLink, 'Copier'),
             _iconBtn(PhosphorIcons.shareNetwork(), _shareLink, 'Partager'),
-            _iconBtn(PhosphorIcons.arrowsClockwise(),
-                () => _createOrRegenerate(regenerate: true), 'Régénérer'),
+            _iconBtn(
+              PhosphorIcons.arrowsClockwise(),
+              () => _createOrRegenerate(regenerate: true),
+              'Régénérer',
+            ),
             _iconBtn(PhosphorIcons.trash(), _deactivate, 'Désactiver'),
           ],
         ],
@@ -267,29 +340,36 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
   }
 
   Widget _miniBtn(String label, VoidCallback onTap) => Semantics(
-        button: true,
-        label: label,
-        child: GestureDetector(
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(
-                gradient: trackpartyGradient, borderRadius: BorderRadius.circular(Radii.tag)),
-            child: Text(label,
-                style: const TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
+    button: true,
+    label: label,
+    child: GestureDetector(
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          gradient: trackpartyGradient,
+          borderRadius: BorderRadius.circular(Radii.tag),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _iconBtn(IconData icon, VoidCallback onTap, String tip) => IconButton(
-        icon: Icon(icon, size: 18, color: context.tpInkSub),
-        onPressed: onTap,
-        tooltip: tip,
-        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-      );
+    icon: Icon(icon, size: 18, color: context.tpInkSub),
+    onPressed: onTap,
+    tooltip: tip,
+    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+  );
 
   Widget _candidateList(String source) {
     if (_loadingSources.contains(source) && !_bySource.containsKey(source)) {
@@ -307,13 +387,20 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
               _ => 'Aucun ancien participant.',
             },
             textAlign: TextAlign.center,
-            style: TextStyle(color: context.tpInkSub, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              color: context.tpInkSub,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       );
     }
-    final invitables = list.where((c) => c.isInvitable).map((c) => c.id).toList();
-    final allSelected = invitables.isNotEmpty && invitables.every(_selected.contains);
+    final invitables = list
+        .where((c) => c.isInvitable)
+        .map((c) => c.id)
+        .toList();
+    final allSelected =
+        invitables.isNotEmpty && invitables.every(_selected.contains);
     return ListView.builder(
       padding: const EdgeInsets.only(bottom: 80),
       itemCount: list.length + 1,
@@ -321,16 +408,26 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
         if (i == 0) {
           return ListTile(
             dense: true,
-            title: Text('${invitables.length} personne(s) invitables',
-                style: TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w700, color: context.tpInkSub)),
+            title: Text(
+              '${invitables.length} personne(s) invitables',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: context.tpInkSub,
+              ),
+            ),
             trailing: invitables.isEmpty
                 ? null
                 : GestureDetector(
                     onTap: () => _selectAll(source),
-                    child: Text(allSelected ? 'Tout désélectionner' : 'Tout sélectionner',
-                        style: TextStyle(
-                            fontSize: 12.5, fontWeight: FontWeight.w800, color: kPrimary)),
+                    child: Text(
+                      allSelected ? 'Tout désélectionner' : 'Tout sélectionner',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: kPrimary,
+                      ),
+                    ),
                   ),
           );
         }
@@ -338,21 +435,37 @@ class _EventInviteScreenState extends ConsumerState<EventInviteScreen>
         final selected = _selected.contains(c.id);
         return ListTile(
           onTap: c.isInvitable ? () => _toggle(c) : null,
-          leading: TpAvatar(name: c.displayName, imageUrl: c.avatarUrl, size: 40),
-          title: Text(c.displayName,
-              style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: c.isInvitable ? context.tpInk : context.tpInkMute)),
+          leading: TpAvatar(
+            name: c.displayName,
+            imageUrl: c.avatarUrl,
+            size: 40,
+          ),
+          title: Text(
+            c.displayName,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: c.isInvitable ? context.tpInk : context.tpInkMute,
+            ),
+          ),
           subtitle: c.statusLabel == null
               ? null
-              : Text(c.statusLabel!, style: TextStyle(fontSize: 11, color: context.tpInkSub)),
+              : Text(
+                  c.statusLabel!,
+                  style: TextStyle(fontSize: 11, color: context.tpInkSub),
+                ),
           trailing: c.isInvitable
               ? Icon(
-                  selected ? PhosphorIcons.checkCircle(PhosphorIconsStyle.fill) : PhosphorIcons.circle(),
+                  selected
+                      ? PhosphorIcons.checkCircle(PhosphorIconsStyle.fill)
+                      : PhosphorIcons.circle(),
                   color: selected ? kPrimary : context.tpHair,
                   size: 24,
                 )
-              : Icon(PhosphorIcons.minusCircle(), color: context.tpHair, size: 22),
+              : Icon(
+                  PhosphorIcons.minusCircle(),
+                  color: context.tpHair,
+                  size: 22,
+                ),
         );
       },
     );

@@ -44,10 +44,9 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
   Future<void> _submit({required bool proFree}) async {
     setState(() => _submitting = true);
     try {
-      final boost = await ref.read(eventServiceProvider).createBoost(
-            widget.eventId,
-            mode: proFree ? 'pro_free' : null,
-          );
+      final boost = await ref
+          .read(eventServiceProvider)
+          .createBoost(widget.eventId, mode: proFree ? 'pro_free' : null);
       ref.invalidate(eventBoostProvider(widget.eventId));
       if (!mounted) return;
 
@@ -64,7 +63,8 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
 
       // Boost payant en attente de paiement → feuille de paiement Jeko.
       final paid = await showPaymentSheet(
-        context, ref,
+        context,
+        ref,
         purpose: 'boost',
         objectId: boostId,
         amount: amount,
@@ -103,8 +103,11 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
                 gradient: goldGradient,
                 shape: BoxShape.circle,
               ),
-              child: Icon(PhosphorIcons.rocketLaunch(PhosphorIconsStyle.fill),
-                  color: Colors.white, size: 28),
+              child: Icon(
+                PhosphorIcons.rocketLaunch(PhosphorIconsStyle.fill),
+                color: Colors.white,
+                size: 28,
+              ),
             ),
             const SizedBox(height: 16),
             Text(
@@ -119,9 +122,9 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
             Text(
               proFree
                   ? 'Ton jour de boost offert est en cours d\'activation. '
-                      'Ton événement sera bientôt mis en avant.'
+                        'Ton événement sera bientôt mis en avant.'
                   : 'Ta demande de boost a bien été enregistrée. Elle sera '
-                      'activée dès la confirmation du paiement.',
+                        'activée dès la confirmation du paiement.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14,
@@ -232,13 +235,21 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
         color: kTertiary,
         borderRadius: BorderRadius.circular(Radii.lg),
         boxShadow: const [
-          BoxShadow(color: Color(0x38E59A14), blurRadius: 16, offset: Offset(0, 6)),
+          BoxShadow(
+            color: Color(0x38E59A14),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(PhosphorIcons.rocketLaunch(PhosphorIconsStyle.fill), color: Colors.white, size: 32),
+          Icon(
+            PhosphorIcons.rocketLaunch(PhosphorIconsStyle.fill),
+            color: Colors.white,
+            size: 32,
+          ),
           const SizedBox(height: 12),
           const Text(
             'Mets ton événement\nen première ligne',
@@ -286,24 +297,33 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
                     color: kWarning.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(Radii.tag),
                   ),
-                  child: const Icon(PhosphorIconsBold.check,
-                      color: kWarning, size: 18),
+                  child: const Icon(
+                    PhosphorIconsBold.check,
+                    color: kWarning,
+                    size: 18,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title,
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              color: context.tpInk)),
-                      Text(sub,
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: context.tpInkSub)),
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: context.tpInk,
+                        ),
+                      ),
+                      Text(
+                        sub,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: context.tpInkSub,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -318,7 +338,8 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
     return Semantics(
       button: true,
       toggled: _useProDay,
-      label: 'Utiliser un jour Pro offert — $proDays jour(s) restant(s) cette semaine',
+      label:
+          'Utiliser un jour Pro offert — $proDays jour(s) restant(s) cette semaine',
       child: GestureDetector(
         onTap: () => setState(() => _useProDay = !_useProDay),
         child: Container(
@@ -327,7 +348,9 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
             color: context.tpCard,
             borderRadius: BorderRadius.circular(Radii.md),
             border: Border.all(
-              color: _useProDay ? kPrimary : context.tpInkSub.withValues(alpha: 0.2),
+              color: _useProDay
+                  ? kPrimary
+                  : context.tpInkSub.withValues(alpha: 0.2),
               width: _useProDay ? 2 : 1,
             ),
           ),
@@ -339,16 +362,22 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Utiliser un jour Pro offert',
-                        style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: context.tpInk)),
-                    Text('$proDays jour(s) restant(s) cette semaine — gratuit',
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: context.tpInkSub)),
+                    Text(
+                      'Utiliser un jour Pro offert',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: context.tpInk,
+                      ),
+                    ),
+                    Text(
+                      '$proDays jour(s) restant(s) cette semaine — gratuit',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: context.tpInkSub,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -365,8 +394,12 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
     );
   }
 
-  Widget _priceCard(BuildContext context,
-      {required int amount, required int days, required String mode}) {
+  Widget _priceCard(
+    BuildContext context, {
+    required int amount,
+    required int days,
+    required String mode,
+  }) {
     final dim = _useProDay;
     final desc = mode == 'weekly_flat'
         ? 'Forfait semaine (7 jours)'
@@ -386,17 +419,23 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Tarif du boost',
-                      style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: context.tpInkSub)),
+                  Text(
+                    'Tarif du boost',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: context.tpInkSub,
+                    ),
+                  ),
                   const SizedBox(height: 2),
-                  Text(desc,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: context.tpInk)),
+                  Text(
+                    desc,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: context.tpInk,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -419,8 +458,8 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
     final label = proFree
         ? 'Activer mon jour Pro offert'
         : amount > 0
-            ? 'Booster pour ${formatFcfa(amount)}'
-            : 'Booster mon événement';
+        ? 'Booster pour ${formatFcfa(amount)}'
+        : 'Booster mon événement';
     return Semantics(
       button: true,
       label: label,
@@ -436,7 +475,10 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
               borderRadius: BorderRadius.circular(Radii.md),
               boxShadow: const [
                 BoxShadow(
-                    color: Color(0x38E59A14), blurRadius: 12, offset: Offset(0, 4)),
+                  color: Color(0x38E59A14),
+                  blurRadius: 12,
+                  offset: Offset(0, 4),
+                ),
               ],
             ),
             alignment: Alignment.center,
@@ -445,7 +487,9 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
                     width: 22,
                     height: 22,
                     child: CircularProgressIndicator(
-                        strokeWidth: 2.4, color: Colors.white),
+                      strokeWidth: 2.4,
+                      color: Colors.white,
+                    ),
                   )
                 : Text(
                     label,
@@ -475,8 +519,11 @@ class _EventBoostScreenState extends ConsumerState<EventBoostScreen> {
           ),
           child: Column(
             children: [
-              Icon(PhosphorIcons.rocketLaunch(PhosphorIconsStyle.fill),
-                  color: Colors.white, size: 40),
+              Icon(
+                PhosphorIcons.rocketLaunch(PhosphorIconsStyle.fill),
+                color: Colors.white,
+                size: 40,
+              ),
               const SizedBox(height: 14),
               const Text(
                 'Boost actif',

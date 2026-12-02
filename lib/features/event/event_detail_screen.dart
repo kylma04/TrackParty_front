@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../widgets/tp_guest_stepper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
@@ -25,6 +26,8 @@ import '../../theme/shadows.dart';
 import '../../theme/spacing.dart';
 import '../../theme/theme_ext.dart';
 import '../../widgets/event_share_sheet.dart';
+import '../../core/utils/format.dart';
+import 'order_cart_screen.dart';
 import '../../widgets/tp_avatar.dart';
 import '../../widgets/tp_badge.dart';
 import '../../widgets/tp_pro_badge.dart';
@@ -248,7 +251,16 @@ class _EventDetailContent extends ConsumerStatefulWidget {
 class _EventDetailContentState extends ConsumerState<_EventDetailContent> {
   late bool _following;
   int _tab = 0; // 0 Tickets · 1 Détails · 2 Gestion
+  // Panier intégré à l'onglet Tickets : le bouton principal en dépend.
+  final _cartKey = GlobalKey<EventCartPanelState>();
+  final ValueNotifier<CartSummary?> _cart = ValueNotifier(null);
   double? _distanceKm; // distance user → event (km), si la position est connue
+
+  @override
+  void dispose() {
+    _cart.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -342,6 +354,14 @@ class _EventDetailContentState extends ConsumerState<_EventDetailContent> {
 
   bool get _canManage => _isOrganizer || event.isCoOrganizer || event.canScan;
 
+  /// Le panier (billets / nature / proposition) n'existe que pour un event payant
+  /// encore ouvert et accessible. Gratuit : participation directe (bouton).
+  bool get _showCartPanel =>
+      event.contributionType == 'monetaire' &&
+      !event.isPast &&
+      event.status != 'cancelled' &&
+      !_locked;
+
   @override
   Widget build(BuildContext context) {
     final heroH = (MediaQuery.of(context).size.height * 0.42).clamp(
@@ -430,13 +450,18 @@ class _EventDetailContentState extends ConsumerState<_EventDetailContent> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: Sp.md),
-                  child: KeyedSubtree(
-                    key: ValueKey('detail_tab_$tab'),
-                    child: switch (tab) {
-                      0 => _buildTicketsTab(context),
-                      1 => _buildDetailsTab(context),
-                      _ => _buildManageTab(context),
-                    },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Toujours monté (masqué hors onglet) : la sélection de
+                      // billets et un paiement en cours survivent au changement d'onglet.
+                      Offstage(
+                        offstage: tab != 0,
+                        child: _buildTicketsTab(context),
+                      ),
+                      if (tab == 1) _buildDetailsTab(context),
+                      if (tab == 2) _buildManageTab(context),
+                    ],
                   ),
                 ),
               ),
@@ -449,7 +474,10 @@ class _EventDetailContentState extends ConsumerState<_EventDetailContent> {
               bottom: 0,
               left: 0,
               right: 0,
-              child: _buildBottomCta(context),
+              child: ValueListenableBuilder<CartSummary?>(
+                valueListenable: _cart,
+                builder: (context, _, _) => _buildBottomCta(context),
+              ),
             ),
         ],
       ),
@@ -458,18 +486,94 @@ class _EventDetailContentState extends ConsumerState<_EventDetailContent> {
 
   // ── Onglet 1 : Tickets (prix + tout ce qui concerne la réservation) ────────
   Widget _buildTicketsTab(BuildContext context) {
+    final cart = _showCartPanel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_locked) _buildPrivateLockedNotice(context),
         _buildPriceSummary(context),
-        if (event.ticketCategories.isNotEmpty) _buildTicketCategories(context),
-        if (event.contributionItems.isNotEmpty ||
-            event.allowInKindProposals ||
-            event.myInKindProposal != null)
-          _buildContributions(context),
+        if (cart)
+          // Billets par catégorie / prix unique / nature / proposition : tout
+          // se choisit ici, le bouton du bas valide la sélection.
+          EventCartPanel(
+            key: _cartKey,
+            event: event,
+            onSummary: (s) => _cart.value = s,
+          )
+        else ...[
+          if (event.ticketCategories.isNotEmpty)
+            _buildTicketCategories(context),
+          if (event.contributionItems.isNotEmpty ||
+              event.allowInKindProposals ||
+              event.myInKindProposal != null)
+            _buildContributions(context),
+        ],
+        if (event.myGuestAllowance > 0) _buildGuestAllowanceNote(context),
         _buildParticipantActions(context, tickets: true),
+        if (event.resaleListingsCount > 0) _buildResaleLink(context),
       ],
+    );
+  }
+
+  /// Event privé : l'invité peut prendre les billets de ses accompagnants.
+  Widget _buildGuestAllowanceNote(BuildContext context) {
+    final n = event.myGuestAllowance;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Sp.md, 0, Sp.md, Sp.md),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: kViolet.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(Radii.lg),
+        ),
+        child: Row(children: [
+          Icon(PhosphorIcons.usersThree(PhosphorIconsStyle.fill), color: kViolet, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Tu peux prendre jusqu\'à ${n + 1} billets : le tien + ${guestsLabel(n)}. '
+              'Garde leurs billets sur ton téléphone, ou transfère-les à ceux qui ont un compte.',
+              style: TextStyle(fontSize: 12.5, height: 1.4, fontWeight: FontWeight.w600, color: context.tpInkSub),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  /// Billets revendus par des participants (marketplace, paiement hors app).
+  Widget _buildResaleLink(BuildContext context) {
+    final n = event.resaleListingsCount;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Sp.md, 0, Sp.md, Sp.md),
+      child: Semantics(
+        button: true,
+        label: '$n billet${n > 1 ? 's' : ''} en revente',
+        child: GestureDetector(
+          onTap: () => context.push('/resale', extra: {'eventId': event.id, 'title': event.title}),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: context.tpCard,
+              borderRadius: BorderRadius.circular(Radii.lg),
+              border: Border.all(color: kPrimary.withValues(alpha: 0.30)),
+            ),
+            child: Row(children: [
+              Icon(PhosphorIcons.storefront(PhosphorIconsStyle.fill), color: kPrimary, size: 22),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('$n billet${n > 1 ? 's' : ''} en revente',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: context.tpInk)),
+                  Text('Proposés par des participants qui ne peuvent plus venir',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.tpInkSub)),
+                ]),
+              ),
+              Icon(PhosphorIcons.caretRight(), color: context.tpInkMute, size: 16),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1593,6 +1697,9 @@ class _EventDetailContentState extends ConsumerState<_EventDetailContent> {
     final past = event.isPast;
     final cancelled = event.status == 'cancelled';
     final fullNoSlot = event.isFull && !participating && !waitlisted;
+    // Panier intégré (event payant) : le bouton suit la sélection de l'onglet Tickets.
+    final cart = _showCartPanel ? _cart.value : null;
+    if (cart != null && !cart.inCartPhase) return const SizedBox.shrink();
 
     // Event payant : acquisition de billets via le panier (jamais d'annulation
     // au niveau de l'event ; les billets payants ne s'annulent pas).
@@ -1636,6 +1743,22 @@ class _EventDetailContentState extends ConsumerState<_EventDetailContent> {
         label = 'Événement complet';
       } else if (atLimit) {
         label = 'Déjà ${event.maxTicketsPerUserPerEvent} billets (max)';
+      } else if (cart != null) {
+        if (!cart.purchasable) {
+          label = 'Proposer un apport en nature';
+        } else if (cart.total == 0) {
+          label = _tab != 0
+              ? (hasTickets
+                    ? 'Acheter d\'autres billets'
+                    : 'Choisir mes billets')
+              : 'Sélectionne un billet';
+        } else if (cart.paidAmount > 0) {
+          label = 'Payer ${formatFcfa(cart.paidAmount)}';
+        } else {
+          label = cart.hasNature
+              ? 'Confirmer ma contribution'
+              : 'Confirmer ma participation';
+        }
       } else if (hasTickets) {
         label = 'Acheter d\'autres billets';
       } else {
@@ -1663,7 +1786,13 @@ class _EventDetailContentState extends ConsumerState<_EventDetailContent> {
       label = 'Je participe';
     }
 
-    final isDisabled = cancelled || past || atLimit || paidSoldOut;
+    final cartBlocks =
+        cart != null &&
+        cart.purchasable &&
+        _tab == 0 &&
+        (cart.total == 0 || !cart.withinLimit);
+    final isDisabled =
+        cancelled || past || atLimit || paidSoldOut || cartBlocks;
 
     if (_locked) {
       //verifie si l'utilisateur a deja une invitation en attente pour cet evenement
@@ -1723,10 +1852,19 @@ class _EventDetailContentState extends ConsumerState<_EventDetailContent> {
                         return;
                       }
 
+                      final guests = await showGuestCountSheet(
+                        context,
+                        title: 'Tu viens accompagné(e) ?',
+                        subtitle: "Indique combien de personnes t'accompagnent "
+                            "(conjoint, enfants…). L'organisateur valide ta demande.",
+                        max: 10,
+                        confirmLabel: 'Envoyer la demande',
+                      );
+                      if (guests == null) return;
                       try {
                         await ref
                             .read(eventServiceProvider)
-                            .requestPrivateJoin(event.id);
+                            .requestPrivateJoin(event.id, guests: guests);
 
                         if (!context.mounted) return;
 
@@ -1855,18 +1993,24 @@ class _EventDetailContentState extends ConsumerState<_EventDetailContent> {
                   fullWidth: true,
                   state: isDisabled
                       ? TpButtonState.disabled
-                      : TpButtonState.idle,
+                      : (cart?.submitting == true
+                            ? TpButtonState.loading
+                            : TpButtonState.idle),
                   onPressed: isDisabled
                       ? null
                       : () async {
                           if (isPaid) {
-                            // Le panier gère billets par catégorie, à prix
-                            // unique, et contributions en nature — quel que
-                            // soit le mode de tarification de l'event.
-                            context.push(
-                              '/event/${event.id}/participate',
-                              extra: event,
-                            );
+                            // Le panier vit dans l'onglet Tickets : depuis un
+                            // autre onglet on y revient, sinon on valide.
+                            if (_tab != 0) {
+                              setState(() => _tab = 0);
+                              return;
+                            }
+                            if (cart != null &&
+                                cart.purchasable &&
+                                cart.total > 0) {
+                              await _cartKey.currentState?.submit();
+                            }
                             return;
                           }
                           try {
@@ -2765,9 +2909,18 @@ class _PrivateEventGateState extends ConsumerState<_PrivateEventGate> {
   bool _sent = false;
 
   Future<void> _request() async {
+    final guests = await showGuestCountSheet(
+      context,
+      title: 'Tu viens accompagné(e) ?',
+      subtitle: "Indique combien de personnes t'accompagnent "
+          "(conjoint, enfants…). L'organisateur valide ta demande.",
+      max: 10,
+      confirmLabel: 'Envoyer la demande',
+    );
+    if (guests == null || !mounted) return;
     setState(() => _sending = true);
     try {
-      await ref.read(eventServiceProvider).requestPrivateJoin(widget.eventId);
+      await ref.read(eventServiceProvider).requestPrivateJoin(widget.eventId, guests: guests);
       if (!mounted) return;
       setState(() => _sent = true);
       TpToast.success(context, 'Demande envoyée à l\'organisateur.');

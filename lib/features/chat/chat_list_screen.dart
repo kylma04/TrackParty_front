@@ -357,7 +357,15 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
   }
 
   Widget _buildEmpty(BuildContext context, int tab) {
-    final labels = ['conversation', 'DM', 'groupe', 'groupe événement', 'communauté'];
+    // Phrases complètes (et non « Aucun + libellé ») pour accorder en genre :
+    // conversation / communauté sont féminins.
+    const titles = [
+      'Aucune conversation',
+      'Aucun DM',
+      'Aucun groupe',
+      'Aucun groupe d\'événement',
+      'Aucune communauté',
+    ];
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -365,7 +373,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
           Icon(PhosphorIcons.chatCircle(PhosphorIconsStyle.duotone),
               size: 48, color: context.tpInkMute),
           const SizedBox(height: 12),
-          Text('Aucun ${labels[tab]}',
+          Text(titles[tab],
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: context.tpInk)),
           const SizedBox(height: 4),
           Text('Participe à un événement pour rejoindre son chat !',

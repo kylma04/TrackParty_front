@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -24,6 +25,7 @@ class CallBackgroundScreen extends StatefulWidget {
 class _CallBackgroundScreenState extends State<CallBackgroundScreen>
     with WidgetsBindingObserver {
   bool _exempted = false;
+  bool _fullScreen = true;
   bool _reminderOn = true;
   bool _loading = true;
 
@@ -50,9 +52,16 @@ class _CallBackgroundScreenState extends State<CallBackgroundScreen>
   Future<void> _refresh() async {
     final exempted = await CallReadinessService.isBatteryExempted();
     final off      = await CallReadinessService.reminderDisabled();
+    bool fullScreen = true;
+    if (Platform.isAndroid) {
+      try {
+        fullScreen = await FlutterCallkitIncoming.canUseFullScreenIntent() ?? true;
+      } catch (_) {}
+    }
     if (!mounted) return;
     setState(() {
       _exempted   = exempted;
+      _fullScreen = fullScreen;
       _reminderOn = !off;
       _loading    = false;
     });
@@ -167,6 +176,20 @@ class _CallBackgroundScreenState extends State<CallBackgroundScreen>
                         await CallReadinessService.openAutoStartSettings();
                       },
                     ),
+                    // ── Étape 3 : écran d'appel plein écran (Android 14+) ──────
+                    if (!_fullScreen) ...[
+                      const SizedBox(height: 12),
+                      _StepCard(
+                        step: '3',
+                        title: 'Écran d\'appel plein écran',
+                        subtitle: 'Pour afficher l\'appel entrant même écran verrouillé.',
+                        done: false,
+                        actionLabel: 'Autoriser',
+                        onAction: () async {
+                          await FlutterCallkitIncoming.requestFullIntentPermission();
+                        },
+                      ),
+                    ],
                     const SizedBox(height: 20),
 
                     // ── Rappel activable / désactivable ────────────────────────

@@ -171,7 +171,12 @@ class EventModel {
   final bool showPrivateEventPublicly;
   final bool showTicketCounts;
   final int? maxTicketsPerUserPerEvent;
+  // Event privé : accompagnants par invité (réglage orga), accordés à moi, quota consommé.
+  final int privateGuestsPerPerson;
+  final int myGuestAllowance;
+  final int? myTicketQuotaUsed;
   final int myTicketsCount;
+  final int resaleListingsCount;
   final String? chatRoomId;
   final bool isLocked;
   final String? myJoinRequestStatus; // null | 'pending' | 'accepted' | 'rejected'
@@ -227,7 +232,11 @@ class EventModel {
     this.showPrivateEventPublicly = false,
     this.showTicketCounts = false,
     this.maxTicketsPerUserPerEvent = 5,
+    this.privateGuestsPerPerson = 0,
+    this.myGuestAllowance = 0,
+    this.myTicketQuotaUsed,
     this.myTicketsCount = 0,
+    this.resaleListingsCount = 0,
     this.chatRoomId,
     this.isLocked = false,
     this.myJoinRequestStatus,
@@ -278,7 +287,11 @@ class EventModel {
           j['show_private_event_publicly'] as bool? ?? false,
         showTicketCounts: j['show_ticket_counts'] as bool? ?? false,
         maxTicketsPerUserPerEvent: (j['max_tickets_per_user_per_event'] as num?)?.toInt(),
+        privateGuestsPerPerson: (j['private_guests_per_person'] as num?)?.toInt() ?? 0,
+        myGuestAllowance: (j['my_guest_allowance'] as num?)?.toInt() ?? 0,
+        myTicketQuotaUsed: (j['my_ticket_quota_used'] as num?)?.toInt(),
         myTicketsCount: (j['my_tickets_count'] as num?)?.toInt() ?? 0,
+        resaleListingsCount: (j['resale_listings_count'] as num?)?.toInt() ?? 0,
         chatRoomId: j['chat_room_id'] as String?,
 
         isLocked:
@@ -405,7 +418,11 @@ class EventModel {
         showPrivateEventPublicly: showPrivateEventPublicly,
         showTicketCounts: showTicketCounts,
         maxTicketsPerUserPerEvent: maxTicketsPerUserPerEvent,
+        privateGuestsPerPerson: privateGuestsPerPerson,
+        myGuestAllowance: myGuestAllowance,
+        myTicketQuotaUsed: myTicketQuotaUsed,
         myTicketsCount: myTicketsCount,
+        resaleListingsCount: resaleListingsCount,
         chatRoomId: chatRoomId ?? this.chatRoomId,
         isLocked: isLocked,
         myJoinRequestStatus: myJoinRequestStatus ?? this.myJoinRequestStatus,
@@ -501,6 +518,9 @@ class EventStats {
   final String status;
   final String title;
   final int pendingInKindProposalsCount;
+  final bool isPrivate;
+  final int pendingTransferRequestsCount;
+  final int openResaleListingsCount;
 
   const EventStats({
     required this.participantsCount,
@@ -516,6 +536,9 @@ class EventStats {
     required this.status,
     required this.title,
     this.pendingInKindProposalsCount = 0,
+    this.isPrivate = false,
+    this.pendingTransferRequestsCount = 0,
+    this.openResaleListingsCount = 0,
   });
 
   factory EventStats.fromJson(Map<String, dynamic> j) => EventStats(
@@ -533,6 +556,10 @@ class EventStats {
         title:              j['title'] as String,
         pendingInKindProposalsCount:
             (j['pending_in_kind_proposals_count'] as int?) ?? 0,
+        isPrivate: j['is_private'] as bool? ?? false,
+        pendingTransferRequestsCount:
+            (j['pending_transfer_requests_count'] as int?) ?? 0,
+        openResaleListingsCount: (j['open_resale_listings_count'] as int?) ?? 0,
       );
 
   double get fillRate => maxParticipants != null && maxParticipants! > 0
@@ -554,6 +581,8 @@ class PrivateJoinRequestModel {
   final String status;
   final DateTime createdAt;
   final DateTime? reviewedAt;
+  final int guestsRequested;
+  final int guestsAllowed;
 
   const PrivateJoinRequestModel({
     required this.id,
@@ -565,10 +594,14 @@ class PrivateJoinRequestModel {
     required this.status,
     required this.createdAt,
     this.reviewedAt,
+    this.guestsRequested = 0,
+    this.guestsAllowed = 0,
   });
 
   factory PrivateJoinRequestModel.fromJson(Map<String, dynamic> j) {
     return PrivateJoinRequestModel(
+      guestsRequested: (j['guests_requested'] as num?)?.toInt() ?? 0,
+      guestsAllowed: (j['guests_allowed'] as num?)?.toInt() ?? 0,
       id: j['id'] as String,
       eventId: j['event_id'] as String,
       eventTitle: j['event_title'] as String,

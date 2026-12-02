@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../core/services/call_service.dart';
@@ -7,7 +8,6 @@ import '../../theme/colors.dart';
 import '../../theme/gradients.dart';
 import '../../theme/haptics.dart';
 import '../../theme/spacing.dart';
-import 'active_call_screen.dart';
 
 class IncomingCallScreen extends StatefulWidget {
   const IncomingCallScreen({super.key});
@@ -18,7 +18,7 @@ class IncomingCallScreen extends StatefulWidget {
 
 class _IncomingCallScreenState extends State<IncomingCallScreen> {
   bool _isAccepting = false;
-  bool _popped      = false;
+  bool _popped = false;
 
   @override
   void initState() {
@@ -37,10 +37,9 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
     final s = CallService().state;
     if (s.status == CallStatus.active) {
       _popped = true;
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const ActiveCallScreen()),
-      );
+      // Via go_router (route /call/active) : un écran ajouté hors routeur
+      // disparaît à la moindre reconstruction de la navigation.
+      GoRouter.of(context).pushReplacement('/call/active');
     } else if (s.status == CallStatus.idle) {
       _pop();
     } else if (s.status == CallStatus.connecting) {
@@ -82,112 +81,135 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s      = CallService().state;
+    final s = CallService().state;
     final isVideo = s.callType == 'video';
-    final name   = s.remoteUserName ?? 'Appel entrant';
+    final name = s.remoteUserName ?? 'Appel entrant';
     final connecting = s.status == CallStatus.connecting || _isAccepting;
 
-    return Scaffold(
-      backgroundColor: kCallBg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const Spacer(flex: 2),
+    // Retour / balayage : ignoré (il faut décrocher ou refuser) — avant, le
+    // geste fermait l'écran sans répondre et l'appel restait en suspens.
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        backgroundColor: kCallBg,
+        body: SafeArea(
+          child: Column(
+            children: [
+              const Spacer(flex: 2),
 
-            // Badge type d'appel
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(Radii.card),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isVideo ? PhosphorIcons.videoCameraSlash() : PhosphorIcons.phone(),
-                    color: Colors.white54, size: 14,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    [
-                      isVideo ? 'Appel vidéo entrant' : 'Appel audio entrant',
-                      if (s.isGroup) 'de groupe',
-                    ].join(' '),
-                    style: const TextStyle(color: Colors.white54, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 40),
-
-            // Avatar avec animation pulse
-            _PulsingAvatar(name: name, avatarUrl: s.remoteUserAvatarUrl),
-
-            const SizedBox(height: 28),
-
-            Text(
-              name,
-              style: const TextStyle(
-                color: Colors.white, fontSize: 30,
-                fontWeight: FontWeight.w800, letterSpacing: -0.8,
-              ),
-            ),
-
-            const Spacer(flex: 3),
-
-            // Pendant la connexion : indicateur « Connexion… » + raccrocher.
-            // Sinon : boutons refuser / accepter.
-            if (connecting)
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(
-                    width: 26, height: 26,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2.5, color: Colors.white70),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Connexion…',
-                    style: TextStyle(
-                        color: Colors.white70, fontSize: 16,
-                        fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 28),
-                  _CallBtn(
-                    icon: PhosphorIcons.phoneSlash(),
-                    label: 'Raccrocher',
-                    color: kCallDecline,
-                    onTap: _cancel,
-                  ),
-                ],
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 56),
+              // Badge type d'appel
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(Radii.card),
+                ),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    _CallBtn(
-                      icon: PhosphorIcons.phoneSlash(),
-                      label: 'Refuser',
-                      color: kCallDecline,
-                      onTap: _reject,
+                    Icon(
+                      isVideo
+                          ? PhosphorIcons.videoCameraSlash()
+                          : PhosphorIcons.phone(),
+                      color: Colors.white54,
+                      size: 14,
                     ),
-                    _CallBtn(
-                      icon: isVideo ? PhosphorIcons.videoCamera() : PhosphorIcons.phone(),
-                      label: 'Accepter',
-                      color: kCallAccept,
-                      onTap: _accept,
+                    const SizedBox(width: 6),
+                    Text(
+                      [
+                        isVideo ? 'Appel vidéo entrant' : 'Appel audio entrant',
+                        if (s.isGroup) 'de groupe',
+                      ].join(' '),
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 13,
+                      ),
                     ),
                   ],
                 ),
               ),
 
-            const SizedBox(height: 56),
-          ],
+              const SizedBox(height: 40),
+
+              // Avatar avec animation pulse
+              _PulsingAvatar(name: name, avatarUrl: s.remoteUserAvatarUrl),
+
+              const SizedBox(height: 28),
+
+              Text(
+                name,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 30,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.8,
+                ),
+              ),
+
+              const Spacer(flex: 3),
+
+              // Pendant la connexion : indicateur « Connexion… » + raccrocher.
+              // Sinon : boutons refuser / accepter.
+              if (connecting)
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.white70,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Connexion…',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 28),
+                    _CallBtn(
+                      icon: PhosphorIcons.phoneSlash(),
+                      label: 'Raccrocher',
+                      color: kCallDecline,
+                      onTap: _cancel,
+                    ),
+                  ],
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 56),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _CallBtn(
+                        icon: PhosphorIcons.phoneSlash(),
+                        label: 'Refuser',
+                        color: kCallDecline,
+                        onTap: _reject,
+                      ),
+                      _CallBtn(
+                        icon: isVideo
+                            ? PhosphorIcons.videoCamera()
+                            : PhosphorIcons.phone(),
+                        label: 'Accepter',
+                        color: kCallAccept,
+                        onTap: _accept,
+                      ),
+                    ],
+                  ),
+                ),
+
+              const SizedBox(height: 56),
+            ],
+          ),
         ),
       ),
     );
@@ -214,14 +236,25 @@ class _PulsingAvatarState extends State<_PulsingAvatar>
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))
-      ..repeat();
-    _scale   = Tween(begin: 1.0, end: 1.35).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
-    _opacity = Tween(begin: 0.4, end: 0.0).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat();
+    _scale = Tween(
+      begin: 1.0,
+      end: 1.35,
+    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
+    _opacity = Tween(
+      begin: 0.4,
+      end: 0.0,
+    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
   }
 
   @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   String _initials() {
     final p = widget.name.trim().split(' ');
@@ -239,7 +272,8 @@ class _PulsingAvatarState extends State<_PulsingAvatar>
           builder: (_, _) => Transform.scale(
             scale: _scale.value,
             child: Container(
-              width: 110, height: 110,
+              width: 110,
+              height: 110,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: kPrimary.withValues(alpha: _opacity.value),
@@ -248,16 +282,30 @@ class _PulsingAvatarState extends State<_PulsingAvatar>
           ),
         ),
         Container(
-          width: 90, height: 90,
+          width: 90,
+          height: 90,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: trackpartyGradient,
           ),
           child: widget.avatarUrl != null && widget.avatarUrl!.isNotEmpty
-              ? ClipOval(child: CachedNetworkImage(imageUrl: widget.avatarUrl!, width: 90, height: 90, fit: BoxFit.cover))
+              ? ClipOval(
+                  child: CachedNetworkImage(
+                    imageUrl: widget.avatarUrl!,
+                    width: 90,
+                    height: 90,
+                    fit: BoxFit.cover,
+                  ),
+                )
               : Center(
-                  child: Text(_initials(),
-                    style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800)),
+                  child: Text(
+                    _initials(),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 32,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
         ),
       ],
@@ -273,7 +321,12 @@ class _CallBtn extends StatelessWidget {
   final Color color;
   final VoidCallback? onTap;
 
-  const _CallBtn({required this.icon, required this.label, required this.color, this.onTap});
+  const _CallBtn({
+    required this.icon,
+    required this.label,
+    required this.color,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -281,22 +334,30 @@ class _CallBtn extends StatelessWidget {
       button: true,
       label: label,
       child: GestureDetector(
-      onTap: onTap,
-      child: Opacity(
-        opacity: onTap == null ? 0.5 : 1.0,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 68, height: 68,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              child: Icon(icon, color: Colors.white, size: 28),
-            ),
-            const SizedBox(height: 10),
-            Text(label, style: const TextStyle(color: Colors.white60, fontSize: 13, fontWeight: FontWeight.w600)),
-          ],
+        onTap: onTap,
+        child: Opacity(
+          opacity: onTap == null ? 0.5 : 1.0,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                child: Icon(icon, color: Colors.white, size: 28),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white60,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }

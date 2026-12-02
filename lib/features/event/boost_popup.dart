@@ -68,7 +68,9 @@ class BoostPopupController {
     if (fresh.isEmpty) return;
 
     // 1er popup du jour → le plus prioritaire (ordre serveur) ; ensuite aléatoire.
-    final picked = count == 0 ? fresh.first : fresh[Random().nextInt(fresh.length)];
+    final picked = count == 0
+        ? fresh.first
+        : fresh[Random().nextInt(fresh.length)];
 
     if (!context.mounted) return;
     _showing = true;
@@ -96,14 +98,18 @@ class _BoostPopupDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final date = DateFormat("EEE d MMM · HH'h'mm", 'fr_FR')
-        .format(event.startAt.toLocal());
+    final date = DateFormat(
+      "EEE d MMM · HH'h'mm",
+      'fr_FR',
+    ).format(event.startAt.toLocal());
 
     return Dialog(
       backgroundColor: context.tpCard,
       insetPadding: const EdgeInsets.symmetric(horizontal: 28),
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.cardLg)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Radii.cardLg),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -118,29 +124,52 @@ class _BoostPopupDialog extends StatelessWidget {
                     ? CachedNetworkImage(
                         imageUrl: event.coverImageUrl!,
                         fit: BoxFit.cover,
-                        errorWidget: (ctx, url, err) =>
-                            const DecoratedBox(decoration: BoxDecoration(gradient: trackpartyGradient)),
-                        placeholder: (ctx, url) =>
-                            const DecoratedBox(decoration: BoxDecoration(gradient: trackpartyGradient)),
+                        errorWidget: (ctx, url, err) => const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: trackpartyGradient,
+                          ),
+                        ),
+                        placeholder: (ctx, url) => const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: trackpartyGradient,
+                          ),
+                        ),
                       )
-                    : const DecoratedBox(decoration: BoxDecoration(gradient: trackpartyGradient)),
+                    : const DecoratedBox(
+                        decoration: BoxDecoration(gradient: trackpartyGradient),
+                      ),
               ),
               Positioned(
                 top: 12,
                 left: 12,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     gradient: goldGradient,
                     borderRadius: BorderRadius.circular(999),
                   ),
-                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(PhosphorIconsBold.star, size: 13, color: Colors.white),
-                    SizedBox(width: 3),
-                    Text('Hot',
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        PhosphorIconsBold.star,
+                        size: 13,
+                        color: Colors.white,
+                      ),
+                      SizedBox(width: 3),
+                      Text(
+                        'Hot',
                         style: TextStyle(
-                            fontSize: 10.5, fontWeight: FontWeight.w900, color: Colors.white)),
-                  ]),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               Positioned(
@@ -162,7 +191,11 @@ class _BoostPopupDialog extends StatelessWidget {
                           color: Colors.black.withValues(alpha: 0.45),
                           shape: BoxShape.circle,
                         ),
-                        child: Icon(PhosphorIconsBold.x, color: Colors.white, size: 18),
+                        child: Icon(
+                          PhosphorIconsBold.x,
+                          color: Colors.white,
+                          size: 18,
+                        ),
                       ),
                     ),
                   ),
@@ -192,62 +225,100 @@ class _BoostPopupDialog extends StatelessWidget {
                 ),
                 // Promoteur + badge (bronze/argent/or) + Pro
                 const SizedBox(height: 7),
-                Row(children: [
-                  Flexible(
-                    child: Text('par ${event.organizerName}',
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'par ${event.organizerName}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: context.tpInkSub)),
-                  ),
-                  if (event.organizerBadgeLevel != null) ...[
-                    const SizedBox(width: 6),
-                    _badgeChip(event.organizerBadgeLevel!),
-                  ],
-                  if (event.organizerIsPro) ...[
-                    const SizedBox(width: 5),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: const BoxDecoration(
-                        gradient: goldGradient,
-                        borderRadius: BorderRadius.all(Radius.circular(999)),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: context.tpInkSub,
+                        ),
                       ),
-                      child: const Text('PRO',
+                    ),
+                    if (event.organizerBadgeLevel != null) ...[
+                      const SizedBox(width: 6),
+                      _badgeChip(event.organizerBadgeLevel!),
+                    ],
+                    if (event.organizerIsPro) ...[
+                      const SizedBox(width: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: const BoxDecoration(
+                          gradient: goldGradient,
+                          borderRadius: BorderRadius.all(Radius.circular(999)),
+                        ),
+                        child: const Text(
+                          'PRO',
                           style: TextStyle(
-                              fontSize: 9.5, fontWeight: FontWeight.w900, color: Colors.white)),
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(
+                      PhosphorIcons.calendarBlank(),
+                      size: 15,
+                      color: context.tpInkSub,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      date,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: context.tpInkSub,
+                      ),
                     ),
                   ],
-                ]),
-                const SizedBox(height: 8),
-                Row(children: [
-                  Icon(PhosphorIcons.calendarBlank(), size: 15, color: context.tpInkSub),
-                  const SizedBox(width: 6),
-                  Text(date,
-                      style: TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w700, color: context.tpInkSub)),
-                ]),
+                ),
                 if (event.city.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Row(children: [
-                    Icon(PhosphorIcons.mapPin(), size: 15, color: context.tpInkSub),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        event.quartier.isNotEmpty ? '${event.quartier}, ${event.city}' : event.city,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w700, color: context.tpInkSub),
+                  Row(
+                    children: [
+                      Icon(
+                        PhosphorIcons.mapPin(),
+                        size: 15,
+                        color: context.tpInkSub,
                       ),
-                    ),
-                  ]),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          event.quartier.isNotEmpty
+                              ? '${event.quartier}, ${event.city}'
+                              : event.city,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: context.tpInkSub,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
                 // Prix
                 const SizedBox(height: 10),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: kPrimary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
@@ -257,7 +328,10 @@ class _BoostPopupDialog extends StatelessWidget {
                         ? 'À partir de ${formatFcfa(event.priceFrom!)}'
                         : 'Gratuit',
                     style: TextStyle(
-                        fontSize: 12.5, fontWeight: FontWeight.w900, color: kPrimary),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w900,
+                      color: kPrimary,
+                    ),
                   ),
                 ),
                 // Description
@@ -268,60 +342,73 @@ class _BoostPopupDialog extends StatelessWidget {
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: 13,
-                        height: 1.4,
-                        fontWeight: FontWeight.w600,
-                        color: context.tpInkSub),
+                      fontSize: 13,
+                      height: 1.4,
+                      fontWeight: FontWeight.w600,
+                      color: context.tpInkSub,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 18),
-                Row(children: [
-                  Expanded(
-                    child: Semantics(
-                      button: true,
-                      label: 'Plus tard',
-                      child: GestureDetector(
-                        onTap: () => Navigator.of(context).pop(),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: context.tpCardAlt,
-                            borderRadius: BorderRadius.circular(Radii.md),
-                          ),
-                          child: Text('Plus tard',
+                Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        label: 'Plus tard',
+                        child: GestureDetector(
+                          onTap: () => Navigator.of(context).pop(),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: context.tpCardAlt,
+                              borderRadius: BorderRadius.circular(Radii.md),
+                            ),
+                            child: Text(
+                              'Plus tard',
                               style: TextStyle(
-                                  fontSize: 14, fontWeight: FontWeight.w800, color: context.tpInk)),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: context.tpInk,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: Semantics(
-                      button: true,
-                      label: 'Voir les détails de l\'événement',
-                      child: GestureDetector(
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          context.push('/event/${event.id}');
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            gradient: trackpartyGradient,
-                            borderRadius: BorderRadius.circular(Radii.md),
-                          ),
-                          child: const Text('Voir les détails',
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: Semantics(
+                        button: true,
+                        label: 'Voir les détails de l\'événement',
+                        child: GestureDetector(
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            context.push('/event/${event.id}');
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              gradient: trackpartyGradient,
+                              borderRadius: BorderRadius.circular(Radii.md),
+                            ),
+                            child: const Text(
+                              'Voir les détails',
                               style: TextStyle(
-                                  fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white)),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ]),
+                  ],
+                ),
               ],
             ),
           ),
@@ -344,8 +431,14 @@ class _BoostPopupDialog extends StatelessWidget {
         children: [
           Icon(icon, size: 12, color: color),
           const SizedBox(width: 4),
-          Text(label,
-              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: color)),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w900,
+              color: color,
+            ),
+          ),
         ],
       ),
     );

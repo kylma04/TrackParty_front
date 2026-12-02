@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../api/api_exception.dart';
+import '../models/resale_model.dart';
 import '../models/ticket_model.dart';
 
 final ticketServiceProvider = Provider<TicketService>((ref) {
@@ -42,13 +43,15 @@ class TicketService {
       });
 
   /// Cède un billet à un autre utilisateur (le QR est régénéré côté serveur).
-  Future<TicketModel> transferTicket(String ticketId, String userId) =>
+  /// Événement privé : le serveur répond 202 → transfert en attente de la
+  /// validation de l'organisateur ([TransferOutcome.pendingApproval]).
+  Future<TransferOutcome> transferTicket(String ticketId, String userId) =>
       _call(() async {
         final res = await _dio.post(
           'events/tickets/$ticketId/transfer/',
           data: {'user_id': userId},
         );
-        return TicketModel.fromJson(res.data as Map<String, dynamic>);
+        return TransferOutcome(pendingApproval: res.statusCode == 202);
       });
 
   /// Annule un billet EN NATURE (les billets payants ne sont pas annulables).

@@ -19,10 +19,12 @@ class EventParticipantsScreen extends ConsumerStatefulWidget {
   const EventParticipantsScreen({super.key, required this.eventId});
 
   @override
-  ConsumerState<EventParticipantsScreen> createState() => _EventParticipantsScreenState();
+  ConsumerState<EventParticipantsScreen> createState() =>
+      _EventParticipantsScreenState();
 }
 
-class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScreen> {
+class _EventParticipantsScreenState
+    extends ConsumerState<EventParticipantsScreen> {
   int _tab = 0;
 
   EventModel? _event;
@@ -37,7 +39,10 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
   }
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final svc = ref.read(eventServiceProvider);
       final results = await Future.wait([
@@ -46,13 +51,17 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
       ]);
       if (mounted) {
         setState(() {
-          _event        = results[0] as EventModel;
+          _event = results[0] as EventModel;
           _participants = results[1] as List<ParticipantModel>;
-          _loading      = false;
+          _loading = false;
         });
       }
     } catch (e) {
-      if (mounted) setState(() { _error = e.toString(); _loading = false; });
+      if (mounted)
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
     }
   }
 
@@ -84,8 +93,12 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
 
     final groups = <_Group>[];
     const groupColors = [
-      kAccent, kTertiary, kSecondary,
-      kInfo, kCategoryArt, kWarning,
+      kAccent,
+      kTertiary,
+      kSecondary,
+      kInfo,
+      kCategoryArt,
+      kWarning,
     ];
 
     // Known contribution items from event
@@ -93,14 +106,16 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
       final item = event.contributionItems[i];
       final itemPeople = byItem[item.id] ?? [];
       byItem.remove(item.id);
-      groups.add(_Group(
-        label: '${item.emoji} ${item.name}',
-        current: item.quantityTaken,
-        total: item.quantityTotal,
-        color: groupColors[i % groupColors.length],
-        done: item.quantityTaken >= item.quantityTotal,
-        people: itemPeople,
-      ));
+      groups.add(
+        _Group(
+          label: '${item.emoji} ${item.name}',
+          current: item.quantityTaken,
+          total: item.quantityTotal,
+          color: groupColors[i % groupColors.length],
+          done: item.quantityTaken >= item.quantityTotal,
+          people: itemPeople,
+        ),
+      );
     }
 
     // Participants without a contribution item
@@ -109,14 +124,16 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
       if (extra.key != null) noItem.addAll(extra.value);
     }
     if (noItem.isNotEmpty) {
-      groups.add(_Group(
-        label: 'Participants',
-        current: noItem.length,
-        total: event.maxParticipants ?? noItem.length,
-        color: kPrimary,
-        done: false,
-        people: noItem,
-      ));
+      groups.add(
+        _Group(
+          label: 'Participants',
+          current: noItem.length,
+          total: event.maxParticipants ?? noItem.length,
+          color: kPrimary,
+          done: false,
+          people: noItem,
+        ),
+      );
     }
 
     return groups;
@@ -148,36 +165,59 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
 
   Widget _buildBody(BuildContext context) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator(color: kPrimary, strokeWidth: 2));
+      return const Center(
+        child: CircularProgressIndicator(color: kPrimary, strokeWidth: 2),
+      );
     }
     if (_error != null) {
       return Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('Erreur de chargement', style: TextStyle(color: context.tpInkSub, fontSize: 14)),
-          const SizedBox(height: 12),
-          Semantics(
-            button: true, label: 'Réessayer',
-            child: GestureDetector(
-            onTap: _load,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-              decoration: BoxDecoration(gradient: trackpartyGradient, borderRadius: BorderRadius.circular(Radii.md)),
-              child: const Text('Réessayer', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Erreur de chargement',
+              style: TextStyle(color: context.tpInkSub, fontSize: 14),
             ),
+            const SizedBox(height: 12),
+            Semantics(
+              button: true,
+              label: 'Réessayer',
+              child: GestureDetector(
+                onTap: _load,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: trackpartyGradient,
+                    borderRadius: BorderRadius.circular(Radii.md),
+                  ),
+                  child: const Text(
+                    'Réessayer',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ),
-        ]),
+          ],
+        ),
       );
     }
     // Stats + onglets fixes en haut, contenu scrollable dans un Expanded —
     // nécessaire pour que les onglets A-Z/En attente puissent utiliser un
     // vrai ListView.builder (fenêtre bornée) au lieu d'une Column dans un
     // SingleChildScrollView qui construirait tous les participants d'un coup.
-    return Column(children: [
-      _buildStatsBanner(),
-      _buildTabs(context),
-      Expanded(child: _buildContent()),
-    ]);
+    return Column(
+      children: [
+        _buildStatsBanner(),
+        _buildTabs(context),
+        Expanded(child: _buildContent()),
+      ],
+    );
   }
 
   // ── Header ────────────────────────────────────────────────────────────────
@@ -193,12 +233,17 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
         child: GestureDetector(
           onTap: _load,
           child: Container(
-            width: 44, height: 44,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
               color: kPrimary,
               borderRadius: BorderRadius.circular(Radii.md),
             ),
-            child: Icon(PhosphorIcons.arrowsClockwise(), color: Colors.white, size: 18),
+            child: Icon(
+              PhosphorIcons.arrowsClockwise(),
+              color: Colors.white,
+              size: 18,
+            ),
           ),
         ),
       ),
@@ -214,11 +259,13 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
     final natureCount = (_participants ?? [])
         .where((p) => p.contributionItemId != null)
         .length;
-    final total     = (_participants?.length ?? 0) - natureCount;
-    final maxP      = _event?.maxParticipants ?? total;
-    final contribC  = _totalContribCurrent;
-    final contribT  = _totalContribTotal;
-    final pct       = contribT > 0 ? '${(contribC / contribT * 100).round()}% rempli' : '';
+    final total = (_participants?.length ?? 0) - natureCount;
+    final maxP = _event?.maxParticipants ?? total;
+    final contribC = _totalContribCurrent;
+    final contribT = _totalContribTotal;
+    final pct = contribT > 0
+        ? '${(contribC / contribT * 100).round()}% rempli'
+        : '';
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(Sp.md, 12, Sp.md, 0),
@@ -232,13 +279,18 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
         child: Stack(
           children: [
             Positioned(
-              top: -40, right: -20,
+              top: -40,
+              right: -20,
               child: Container(
-                width: 120, height: 120,
+                width: 120,
+                height: 120,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
-                    colors: [Colors.white.withValues(alpha: 0.18), Colors.transparent],
+                    colors: [
+                      Colors.white.withValues(alpha: 0.18),
+                      Colors.transparent,
+                    ],
                   ),
                 ),
               ),
@@ -249,23 +301,40 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('INSCRITS',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
-                          color: Colors.white, letterSpacing: 0.3)),
+                    const Text(
+                      'INSCRITS',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
                     const SizedBox(height: 2),
                     RichText(
-                      text: TextSpan(children: [
-                        TextSpan(
-                          text: '$total',
-                          style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900,
-                              color: Colors.white, letterSpacing: -1, height: 1),
-                        ),
-                        TextSpan(
-                          text: ' / $maxP',
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700,
-                              color: Colors.white70, height: 1),
-                        ),
-                      ]),
+                      text: TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '$total',
+                            style: const TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                              letterSpacing: -1,
+                              height: 1,
+                            ),
+                          ),
+                          TextSpan(
+                            text: ' / $maxP',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white70,
+                              height: 1,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -273,17 +342,35 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      const Text('CONTRIBUTIONS',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
-                            color: Colors.white, letterSpacing: 0.3)),
+                      const Text(
+                        'CONTRIBUTIONS',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
                       const SizedBox(height: 4),
-                      Text('$contribC / $contribT',
-                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900,
-                            color: Colors.white, letterSpacing: -0.8, height: 1)),
+                      Text(
+                        '$contribC / $contribT',
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          letterSpacing: -0.8,
+                          height: 1,
+                        ),
+                      ),
                       const SizedBox(height: 2),
-                      Text(pct,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
-                            color: Colors.white.withValues(alpha: 0.85))),
+                      Text(
+                        pct,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white.withValues(alpha: 0.85),
+                        ),
+                      ),
                     ],
                   ),
               ],
@@ -298,8 +385,8 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
 
   Widget _buildTabs(BuildContext context) {
     final tabs = [
-      ('Par item',   _confirmed.length),
-      ('A-Z',        _participants?.length ?? 0),
+      ('Par item', _confirmed.length),
+      ('A-Z', _participants?.length ?? 0),
       ('En attente', _pending.length),
     ];
     return Padding(
@@ -317,7 +404,10 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
                 margin: EdgeInsets.only(right: i < tabs.length - 1 ? 6 : 0),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
                 decoration: BoxDecoration(
                   color: active ? context.tpCard : Colors.transparent,
                   borderRadius: BorderRadius.circular(Radii.tag),
@@ -330,22 +420,31 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(label,
+                    Text(
+                      label,
                       style: TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
                         color: active ? context.tpInk : context.tpInkSub,
                       ),
                     ),
                     const SizedBox(width: 4),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1,
+                      ),
                       decoration: BoxDecoration(
-                        color: active ? kPrimary.withValues(alpha: 0.08) : Colors.transparent,
+                        color: active
+                            ? kPrimary.withValues(alpha: 0.08)
+                            : Colors.transparent,
                         borderRadius: BorderRadius.circular(Radii.pill),
                       ),
-                      child: Text('$count',
+                      child: Text(
+                        '$count',
                         style: TextStyle(
-                          fontSize: 10, fontWeight: FontWeight.w800,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
                           color: active ? kPrimary : context.tpInkMute,
                         ),
                       ),
@@ -379,10 +478,14 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(Sp.md, 14, Sp.md, 32),
       child: Column(
-        children: gs.map((g) => Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: _ContribGroup(group: g),
-        )).toList(),
+        children: gs
+            .map(
+              (g) => Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: _ContribGroup(group: g),
+              ),
+            )
+            .toList(),
       ),
     );
   }
@@ -410,8 +513,14 @@ class _EventParticipantsScreenState extends ConsumerState<EventParticipantsScree
   Widget _buildEmpty(String msg) => Padding(
     padding: const EdgeInsets.fromLTRB(Sp.md, 40, Sp.md, 0),
     child: Center(
-      child: Text(msg,
-        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.tpInkSub)),
+      child: Text(
+        msg,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: context.tpInkSub,
+        ),
+      ),
     ),
   );
 }
@@ -426,8 +535,12 @@ class _Group {
   final bool done;
   final List<ParticipantModel> people;
   const _Group({
-    required this.label, required this.current, required this.total,
-    required this.color, this.done = false, required this.people,
+    required this.label,
+    required this.current,
+    required this.total,
+    required this.color,
+    this.done = false,
+    required this.people,
   });
 }
 
@@ -454,17 +567,30 @@ class _ContribGroup extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(group.label,
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: context.tpInk)),
+              Text(
+                group.label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                  color: context.tpInk,
+                ),
+              ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 3,
+                ),
                 decoration: BoxDecoration(
                   color: statusColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(Radii.pill),
                 ),
                 child: Text(
                   group.done ? '✓ Complet' : '${group.current}/${group.total}',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: statusColor),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    color: statusColor,
+                  ),
                 ),
               ),
             ],
@@ -482,14 +608,16 @@ class _ContribGroup extends StatelessWidget {
           if (group.people.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: Text('Aucun participant pour l\'instant',
-                style: TextStyle(fontSize: 12, color: context.tpInkSub)),
+              child: Text(
+                'Aucun participant pour l\'instant',
+                style: TextStyle(fontSize: 12, color: context.tpInkSub),
+              ),
             )
           else ...[
             const SizedBox(height: 12),
-            ...group.people.asMap().entries.map((e) => _PersonRow(
-              person: e.value, isFirst: e.key == 0,
-            )),
+            ...group.people.asMap().entries.map(
+              (e) => _PersonRow(person: e.value, isFirst: e.key == 0),
+            ),
           ],
         ],
       ),
@@ -550,16 +678,28 @@ class _PersonRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(person.userName,
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: context.tpInk)),
+                    Text(
+                      person.userName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900,
+                        color: context.tpInk,
+                      ),
+                    ),
                     if (person.contributionItemName != null)
                       Text(
                         '${person.contributionItemEmoji ?? ''} ${person.contributionItemName}'
                         '${person.inKindSource == 'proposal' ? ' · Proposition' : ''}'
                         '${person.quantity > 1 ? ' ×${person.quantity}' : ''}',
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: context.tpInkSub),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: context.tpInkSub,
+                        ),
                       ),
                   ],
                 ),
@@ -575,19 +715,25 @@ class _PersonRow extends StatelessWidget {
                 child: Text(
                   confirmed ? '✓ OK' : 'En attente',
                   style: TextStyle(
-                    fontSize: 10, fontWeight: FontWeight.w800,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
                     color: confirmed ? kSuccess : kWarning,
                   ),
                 ),
               ),
               const SizedBox(width: 6),
               Container(
-                width: 28, height: 28,
+                width: 28,
+                height: 28,
                 decoration: BoxDecoration(
                   color: context.tpBg,
                   borderRadius: BorderRadius.circular(Radii.sm),
                 ),
-                child: Icon(PhosphorIcons.chatCircle(), color: context.tpInkSub, size: 14),
+                child: Icon(
+                  PhosphorIcons.chatCircle(),
+                  color: context.tpInkSub,
+                  size: 14,
+                ),
               ),
             ],
           ),

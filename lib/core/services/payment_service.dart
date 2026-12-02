@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+
+import 'channel_attribution.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
@@ -128,9 +130,12 @@ class PaymentService {
     PayMethod? method,
   }) async {
     try {
+      // Lien de suivi promoteur par lequel l'utilisateur est arrivé (≤ 7 j).
+      final channelCode = await ChannelAttribution.codeFor(eventId);
       final res = await _dio.post('events/$eventId/order/', data: {
         'items': items,
         if (method != null) 'payment_method': method.api,
+        'channel_code': ?channelCode,
       });
       return OrderResult.fromJson(res.data as Map<String, dynamic>);
     } on DioException catch (e) {

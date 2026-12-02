@@ -4,6 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../core/providers/auth_provider.dart';
+import '../../core/providers/notification_provider.dart';
+import '../../core/providers/profile_badge_provider.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/cloudinary_service.dart';
 import '../../theme/colors.dart';
@@ -35,7 +37,19 @@ class _IdentityVerificationScreenState
     // Récupère le statut à jour à l'ouverture (l'admin a pu valider/refuser entre-temps).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(authNotifierProvider.notifier).refreshUser();
+      _markIdentityNotifsRead();
     });
+  }
+
+  /// Le verdict (validé/refusé) est consulté ici → ses notifications sont lues,
+  /// ce qui retire la bulle correspondante de l'onglet Profil.
+  void _markIdentityNotifsRead() {
+    final items = ref.read(notificationsProvider).valueOrNull?.items ?? const [];
+    for (final n in items) {
+      if (!n.isRead && profileIdentityNotifTypes.contains(n.notificationType)) {
+        ref.read(notificationsProvider.notifier).markRead(n.id).catchError((_) {});
+      }
+    }
   }
 
   Future<void> _pick(void Function(String) assign) async {

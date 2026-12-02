@@ -66,7 +66,8 @@ class NotificationModel {
     }
   }
 
-  // 'events' | 'messages' | 'social'
+  // 'events' | 'calls' | 'social'
+  // (les nouveaux messages sont en push seul, jamais listés ici)
   String get category {
     switch (notificationType) {
       case 'event_reminder':
@@ -77,9 +78,8 @@ class NotificationModel {
       case 'in_kind_accepted':
       case 'in_kind_rejected':
         return 'events';
-      case 'new_message':
       case 'missed_call':
-        return 'messages';
+        return 'calls';
       default:
         return 'social';
     }

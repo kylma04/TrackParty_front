@@ -25,8 +25,8 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   int _filter = 0;
-  static const _filters = ['Tout', 'Events', 'Messages', 'Social'];
-  static const _filterKeys = ['all', 'events', 'messages', 'social'];
+  static const _filters = ['Tout', 'Events', 'Appels', 'Social'];
+  static const _filterKeys = ['all', 'events', 'calls', 'social'];
 
   final _scrollCtrl = ScrollController();
 
@@ -520,6 +520,18 @@ class _NotifRowState extends State<_NotifRow> {
             '/event/${notif.eventId}/in-kind-proposals',
             extra: {'title': ''},
           );
+        } else if (notif.notificationType == 'resale_interest') {
+          final lid = notif.payload['listing_id'];
+          context.push(lid != null ? '/resale/$lid' : '/resale');
+        } else if (notif.notificationType == 'transfer_approval') {
+          if (notif.payload['screen'] == 'transfer_requests' && notif.eventId != null) {
+            context.push('/event/${notif.eventId}/transfer-requests', extra: {'title': ''});
+          } else {
+            context.push('/my-tickets');
+          }
+        } else if (const {'transfer_approved', 'transfer_rejected', 'ticket_transferred'}
+            .contains(notif.notificationType)) {
+          context.push('/my-tickets');
         } else if (notif.notificationType == 'in_kind_accepted') {
           context.push('/my-tickets');
         } else if (notif.notificationType == 'in_kind_rejected' &&

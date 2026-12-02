@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -9,7 +10,6 @@ import '../../core/services/call_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/gradients.dart';
 import '../../theme/haptics.dart';
-import 'active_call_screen.dart';
 
 class OutgoingCallScreen extends StatefulWidget {
   final String callType;
@@ -63,10 +63,9 @@ class _OutgoingCallScreenState extends State<OutgoingCallScreen> {
     }
     if (s.status == CallStatus.active) {
       _popped = true;
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const ActiveCallScreen()),
-      );
+      // Via go_router (route /call/active) : un écran ajouté hors routeur
+      // disparaît à la moindre reconstruction de la navigation.
+      GoRouter.of(context).pushReplacement('/call/active');
     } else if (s.status == CallStatus.idle) {
       _pop();
     } else if (s.status == CallStatus.connecting) {
@@ -93,7 +92,12 @@ class _OutgoingCallScreenState extends State<OutgoingCallScreen> {
 
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (_, _) => _hangup(),
+      // `didPop` = la page a DÉJÀ été retirée par le code (fin d'appel,
+      // remplacement…) : surtout ne pas raccrocher. Seul un vrai geste
+      // retour de l'utilisateur (didPop == false) annule l'appel.
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _hangup();
+      },
       child: Scaffold(
         backgroundColor: kCallBg,
         body: Stack(

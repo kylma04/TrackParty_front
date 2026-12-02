@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../config/env.dart';
@@ -47,11 +48,19 @@ class UserChannelService with WidgetsBindingObserver {
       final token = await TokenStorage.getAccessToken();
       if (token == null) return;
 
-      final uri = Uri.parse('${Env.wsBaseUrl}/user/?token=$token');
-      _channel = WebSocketChannel.connect(uri);
+      // Jeton dans l'en-tête Authorization, JAMAIS dans l'URL (sinon il
+      // finit en clair dans les logs serveur / proxys).
+      final uri = Uri.parse('${Env.wsBaseUrl}/user/');
+      // Ping 15 s : détecte un socket coupé silencieusement par l'OS (zombie).
+      _channel = IOWebSocketChannel.connect(
+        uri,
+        headers: {'Authorization': 'Bearer $token'},
+        pingInterval: const Duration(seconds: 15),
+        connectTimeout: const Duration(seconds: 10),
+      );
       // Attendre l'établissement réel : `ready` lève sur échec (403, DNS) → capté
       // par le catch → reconnexion propre (sinon exception async non gérée).
-      await _channel!.ready;
+      await _channel!.ready.timeout(const Duration(seconds: 12));
       _connected = true;
 
       _sub = _channel!.stream.listen(

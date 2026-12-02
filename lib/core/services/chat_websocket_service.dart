@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../config/env.dart';
@@ -64,24 +65,46 @@ class ChatWebSocketService with WidgetsBindingObserver {
 
   bool get isConnected => _connected;
 
+  // Incrémenté à chaque tentative : une tentative dépassée par une plus récente
+  // (ex. _forceReconnect pendant un handshake) s'abandonne sans rien toucher.
+  int _attempt = 0;
+
   Future<void> connect() async {
     if (_connected || _manualClose) return;
+    final attempt = ++_attempt;
+    WebSocketChannel? channel;
     try {
       final token = await TokenStorage.getAccessToken();
-      if (token == null) return;
+      if (token == null || attempt != _attempt) return;
 
-      final uri = Uri.parse('${Env.wsBaseUrl}/chat/$roomId/?token=$token');
-      _channel = WebSocketChannel.connect(uri);
+      // Jeton dans l'en-tête Authorization, JAMAIS dans l'URL (logs serveur).
+      final uri = Uri.parse('${Env.wsBaseUrl}/chat/$roomId/');
+      // pingInterval : un ping toutes les 15 s ; sans pong, le socket est fermé
+      // → onDone → reconnexion. Indispensable sur mobile : l'OS coupe souvent la
+      // connexion en arrière-plan SANS fermeture propre (socket « zombie » : on se
+      // croit connecté mais plus rien n'arrive → messages invisibles jusqu'au
+      // redémarrage de l'app).
+      channel = IOWebSocketChannel.connect(
+        uri,
+        headers: {'Authorization': 'Bearer $token'},
+        pingInterval: const Duration(seconds: 15),
+        connectTimeout: const Duration(seconds: 10),
+      );
       // Attendre l'établissement réel : `ready` lève sur échec de handshake
       // (403, DNS, réseau) → capté par le catch → reconnexion propre (sinon
-      // l'erreur s'échappe en exception async non gérée).
-      await _channel!.ready;
-      if (_manualClose) { await _channel!.sink.close(); return; }
+      // l'erreur s'échappe en exception async non gérée). Timeout : un handshake
+      // qui ne répond jamais ne doit pas bloquer l'ouverture de la conversation.
+      await channel.ready.timeout(const Duration(seconds: 12));
+      if (_manualClose || attempt != _attempt) {
+        await channel.sink.close();
+        return;
+      }
+      _channel = channel;
       _connected = true;
       _retryCount = 0;
 
       _sub?.cancel();
-      _sub = _channel!.stream.listen(
+      _sub = channel.stream.listen(
         _onData,
         onDone:  _onDisconnected,
         onError: (_) => _onDisconnected(),
@@ -96,6 +119,8 @@ class ChatWebSocketService with WidgetsBindingObserver {
       }
       _everConnected = true;
     } catch (_) {
+      try { channel?.sink.close(); } catch (_) {}
+      if (attempt != _attempt) return;
       _connected = false;
       _scheduleReconnect();
     }
@@ -161,15 +186,42 @@ class ChatWebSocketService with WidgetsBindingObserver {
     _reconnectTimer = Timer(Duration(seconds: delay), connect);
   }
 
+  DateTime? _backgroundedAt;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Retour au premier plan : l'OS a probablement tué le socket en arrière-plan.
-    // On reconnecte tout de suite plutôt que d'attendre le backoff.
-    if (state == AppLifecycleState.resumed && !_manualClose && !_connected) {
-      _reconnectTimer?.cancel();
-      _retryCount = 0;
-      connect();
+    if (_manualClose) return;
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _backgroundedAt ??= DateTime.now();
+      return;
     }
+    if (state != AppLifecycleState.resumed) return;
+    final wasAway = _backgroundedAt != null &&
+        DateTime.now().difference(_backgroundedAt!) > const Duration(seconds: 3);
+    _backgroundedAt = null;
+    // Retour au premier plan : l'OS a probablement tué le socket en arrière-plan,
+    // parfois sans qu'on en soit notifié (`_connected` reste vrai). On ne s'y fie
+    // pas : après une vraie absence, on repart sur une connexion neuve — la
+    // reconnexion émet [reconnected] → le provider rattrape via REST.
+    if (!_connected || wasAway) {
+      _forceReconnect();
+    }
+  }
+
+  /// Ferme la connexion courante (sans déclencher le backoff) et en ouvre une neuve.
+  void _forceReconnect() {
+    _reconnectTimer?.cancel();
+    _retryCount = 0;
+    _sub?.cancel();
+    _sub = null;
+    try { _channel?.sink.close(); } catch (_) {}
+    _channel = null;
+    _connected = false;
+    _attempt++; // abandonne un éventuel handshake en cours
+    // Considéré comme une reconnexion même si le 1er connect n'avait pas abouti :
+    // il faut rattraper ce qui est arrivé pendant l'absence.
+    _everConnected = true;
+    connect();
   }
 
   void sendText(String content, {bool attachEvent = true}) {

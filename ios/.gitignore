@@ -32,3 +32,7 @@ Runner/GeneratedPluginRegistrant.*
 !default.mode2v3
 !default.pbxuser
 !default.perspectivev3
+
+# Secrets iOS (générés / fournis hors dépôt)
+Flutter/Secrets.xcconfig
+Runner/GoogleService-Info.plist

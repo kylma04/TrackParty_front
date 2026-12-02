@@ -151,6 +151,15 @@ class ChatThreadNotifier extends AutoDisposeFamilyAsyncNotifier<List<ChatMessage
     return sorted;
   }
 
+  /// Rattrapage public : appelé quand l'écran de conversation s'affiche alors que
+  /// le provider était déjà vivant (état potentiellement figé), ou quand un push
+  /// `new_message` arrive pour cette salle (le WS a pu manquer le message).
+  /// Sans effet pendant le chargement initial (build fait déjà le fetch REST).
+  Future<void> resync() async {
+    if (!state.hasValue || state.isLoading) return;
+    await _resyncAfterReconnect();
+  }
+
   /// Recharge la dernière page via REST et fusionne les messages absents de
   /// l'état courant (reçus pendant une coupure du WebSocket).
   Future<void> _resyncAfterReconnect() async {

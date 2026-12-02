@@ -20,6 +20,15 @@ class TicketModel {
   final String? natureItemEmoji;
   final List<String> categoryAdvantages;
   final bool isInKind;
+  // Marketplace / transferts
+  final bool isPrivateEvent;
+  final int originalPrice;
+  final bool isResellable;
+  final TicketResaleSummary? resaleListing;
+  final PendingTransferSummary? pendingTransfer;
+  // QR dynamique : période de rotation (s) et décalage horloge serveur − téléphone.
+  final int qrRotationSeconds;
+  final Duration serverClockOffset;
 
   const TicketModel({
     required this.id,
@@ -43,11 +52,22 @@ class TicketModel {
     this.natureItemEmoji,
     this.categoryAdvantages = const [],
     this.isInKind = false,
+    this.isPrivateEvent = false,
+    this.originalPrice = 0,
+    this.isResellable = false,
+    this.resaleListing,
+    this.pendingTransfer,
+    this.qrRotationSeconds = 1800,
+    this.serverClockOffset = Duration.zero,
   });
+
+  /// Heure « serveur » estimée (corrige un téléphone mal réglé).
+  DateTime get serverNow => DateTime.now().add(serverClockOffset);
 
   factory TicketModel.fromJson(Map<String, dynamic> j) => TicketModel(
         id: j['id'] as String,
-        token: j['token'] as String,
+        // Null hors détenteur (ex. liste des entrées côté staff).
+        token: (j['token'] as String?) ?? '',
         isValid: j['is_valid'] as bool,
         checkedIn: j['checked_in'] as bool,
         checkedInAt: j['checked_in_at'] != null
@@ -72,6 +92,52 @@ class TicketModel {
                 .toList() ??
             const [],
         isInKind: j['is_in_kind'] as bool? ?? false,
+        isPrivateEvent: j['is_private_event'] as bool? ?? false,
+        originalPrice: (j['original_price'] as num?)?.toInt() ?? 0,
+        isResellable: j['is_resellable'] as bool? ?? false,
+        resaleListing: j['resale_listing'] != null
+            ? TicketResaleSummary.fromJson(j['resale_listing'] as Map<String, dynamic>)
+            : null,
+        pendingTransfer: j['pending_transfer'] != null
+            ? PendingTransferSummary.fromJson(j['pending_transfer'] as Map<String, dynamic>)
+            : null,
+        qrRotationSeconds: (j['qr_rotation_seconds'] as num?)?.toInt() ?? 1800,
+        serverClockOffset: j['server_time'] != null
+            ? DateTime.parse(j['server_time'] as String).difference(DateTime.now())
+            : Duration.zero,
+      );
+}
+
+/// Annonce de revente ouverte pour ce billet (vue du vendeur).
+class TicketResaleSummary {
+  final String id;
+  final String status; // active | pending_approval
+  final int askingPrice;
+  final int interestsCount;
+  const TicketResaleSummary({
+    required this.id,
+    required this.status,
+    required this.askingPrice,
+    this.interestsCount = 0,
+  });
+  factory TicketResaleSummary.fromJson(Map<String, dynamic> j) => TicketResaleSummary(
+        id: j['id'] as String,
+        status: j['status'] as String,
+        askingPrice: (j['asking_price'] as num).toInt(),
+        interestsCount: (j['interests_count'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// Transfert (event privé) en attente de validation par l'organisateur.
+class PendingTransferSummary {
+  final String id;
+  final String kind; // gift | resale
+  final String toUserName;
+  const PendingTransferSummary({required this.id, required this.kind, required this.toUserName});
+  factory PendingTransferSummary.fromJson(Map<String, dynamic> j) => PendingTransferSummary(
+        id: j['id'] as String,
+        kind: (j['kind'] as String?) ?? 'gift',
+        toUserName: (j['to_user_name'] as String?) ?? '',
       );
 }
 

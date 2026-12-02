@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../widgets/tp_guest_stepper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
@@ -69,6 +70,7 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
   // Toggle unique : afficher publiquement les compteurs de places.
   bool _showTicketCounts = false;
   bool _showPrivateEventPublicly = false;
+  int _privateGuests = 0; // accompagnants par invité (event privé)
   int _capacity = 80;
   int? _minAge;
 
@@ -146,6 +148,7 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
       _customCategoryEmoji = ev.customCategoryEmoji;
       _visibility = ev.visibility;
       _showPrivateEventPublicly = ev.showPrivateEventPublicly;
+      _privateGuests = ev.privateGuestsPerPerson;
       _showTicketCounts = ev.showTicketCounts;
       _allowInKindProposals = ev.allowInKindProposals;
       // 'nature' a fusionné dans 'monetaire' (sécurité si une donnée ancienne traîne).
@@ -209,22 +212,29 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
 
   Future<void> _loadFullCategories(String eventId) async {
     try {
-      final raw = await ref.read(eventServiceProvider).getEventCategories(eventId);
+      final raw = await ref
+          .read(eventServiceProvider)
+          .getEventCategories(eventId);
       if (!mounted || raw.isEmpty) return;
       setState(() {
         _ticketCategories
           ..clear()
-          ..addAll(raw.map((c) => _CatDraft(
+          ..addAll(
+            raw.map(
+              (c) => _CatDraft(
                 name: c['name'] as String? ?? '',
                 price: (c['price'] as num?)?.toInt() ?? 0,
                 capacity: (c['capacity'] as num?)?.toInt(),
-                advantages: (c['advantages'] as List<dynamic>?)
+                advantages:
+                    (c['advantages'] as List<dynamic>?)
                         ?.map((e) => e.toString())
                         .toList() ??
                     const [],
                 color: c['color'] as String? ?? '',
                 showRemaining: c['show_remaining'] as bool? ?? true,
-              )));
+              ),
+            ),
+          );
       });
     } catch (_) {
       // On garde le préchargement public en cas d'échec.
@@ -343,7 +353,9 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
         final parts = <String>[];
         if (_priceMode == 'category') {
           if (_ticketCategories.isNotEmpty) {
-            parts.add('${_ticketCategories.length} catégorie${_ticketCategories.length > 1 ? 's' : ''}');
+            parts.add(
+              '${_ticketCategories.length} catégorie${_ticketCategories.length > 1 ? 's' : ''}',
+            );
           }
         } else {
           final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
@@ -658,8 +670,10 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
         'city': _city,
         'quartier': _quartier,
         'visibility': _visibility,
-        'show_private_event_publicly':
-          _visibility == 'private' ? _showPrivateEventPublicly : false,
+        'show_private_event_publicly': _visibility == 'private'
+            ? _showPrivateEventPublicly
+            : false,
+        'private_guests_per_person': _visibility == 'private' ? _privateGuests : 0,
         'show_ticket_counts': _showTicketCounts,
         'contribution_type': _contribMode,
         'allow_in_kind_proposals':
@@ -676,22 +690,26 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
             (_contribMode == 'monetaire' && _priceMode == 'single')
             ? int.tryParse(_amountCtrl.text.trim())
             : null,
-        'contribution_items':
-            (_contribMode == 'monetaire' && _natureEnabled)
+        'contribution_items': (_contribMode == 'monetaire' && _natureEnabled)
             ? _items
                   .map(
                     (i) => {
                       'name': i.label,
                       'emoji': i.emoji,
                       'quantity_total': i.qty,
-                      if (i.categoryName != null) 'category_name': i.categoryName,
+                      if (i.categoryName != null)
+                        'category_name': i.categoryName,
                     },
                   )
                   .toList()
             : <Map<String, dynamic>>[],
         'ticket_categories':
             (_contribMode == 'monetaire' && _priceMode == 'category')
-            ? _ticketCategories.asMap().entries.map((e) => e.value.toJson(e.key)).toList()
+            ? _ticketCategories
+                  .asMap()
+                  .entries
+                  .map((e) => e.value.toJson(e.key))
+                  .toList()
             : <Map<String, dynamic>>[],
       };
       final svc = ref.read(eventServiceProvider);
@@ -709,7 +727,9 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
           try {
             await coOrgSvc.invite(event.id, coOrg.id);
           } catch (e) {
-            debugPrint('EventCreate: échec invitation co-organisateur ${coOrg.id} — $e');
+            debugPrint(
+              'EventCreate: échec invitation co-organisateur ${coOrg.id} — $e',
+            );
             failedCoOrgInvites++;
           }
         }
@@ -726,13 +746,15 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
 
       if (mounted) {
         setState(() => _publishState = TpButtonState.idle);
-        final baseMsg = widget.isEditing ? 'Événement mis à jour !' : 'Événement publié !';
+        final baseMsg = widget.isEditing
+            ? 'Événement mis à jour !'
+            : 'Événement publié !';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               failedCoOrgInvites > 0
                   ? '$baseMsg $failedCoOrgInvites invitation${failedCoOrgInvites > 1 ? 's' : ''} '
-                      'co-organisateur ${failedCoOrgInvites > 1 ? 'ont' : 'a'} échoué.'
+                        'co-organisateur ${failedCoOrgInvites > 1 ? 'ont' : 'a'} échoué.'
                   : baseMsg,
             ),
             backgroundColor: failedCoOrgInvites > 0 ? kWarning : kSuccess,
@@ -880,7 +902,11 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
 
   // ── Step indicator ────────────────────────────────────────────────────────
 
-  static const _stepLabels = ['Infos générales', 'Détails pratiques', 'Récapitulatif'];
+  static const _stepLabels = [
+    'Infos générales',
+    'Détails pratiques',
+    'Récapitulatif',
+  ];
 
   Widget _buildStepIndicator(BuildContext context) {
     return Padding(
@@ -1256,7 +1282,9 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
                         Icon(
                           isCustomActive
                               ? PhosphorIcons.ticket(PhosphorIconsStyle.fill)
-                              : PhosphorIcons.pencilSimple(PhosphorIconsStyle.bold),
+                              : PhosphorIcons.pencilSimple(
+                                  PhosphorIconsStyle.bold,
+                                ),
                           size: 16,
                           color: isCustomActive ? Colors.white : kPrimary,
                         ),
@@ -1412,11 +1440,9 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
         if (_visibility == 'private') ...[
           const SizedBox(height: 12),
           SwitchListTile(
-            title: const Text(
-              'Rendre l’événement visible publiquement'
-            ),
+            title: const Text('Rendre l’événement visible publiquement'),
             subtitle: const Text(
-              'Les détails resteront protégés pour les personnes non invitée'
+              'Les détails resteront protégés pour les personnes non invitée',
             ),
             value: _showPrivateEventPublicly,
             onChanged: (value) {
@@ -1425,7 +1451,29 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
               });
             },
           ),
-        ]
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Accompagnants par invité',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: context.tpInk)),
+                const SizedBox(height: 2),
+                Text(
+                  _privateGuests == 0
+                      ? 'Chaque invité vient seul (1 billet).'
+                      : 'Chaque invité peut prendre ${_privateGuests + 1} billets (lui + ${guestsLabel(_privateGuests)}). Modifiable par invitation.',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.tpInkSub),
+                ),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            TpGuestStepper(
+              value: _privateGuests,
+              max: 10,
+              onChanged: (v) => setState(() => _privateGuests = v),
+            ),
+          ]),
+        ],
       ],
     );
   }
@@ -1849,21 +1897,29 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
               child: GestureDetector(
                 onTap: () => _openCategorySheet(),
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: kPrimary,
                     borderRadius: BorderRadius.circular(Radii.tag),
                   ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(PhosphorIcons.plus(), color: Colors.white, size: 12),
-                    const SizedBox(width: 4),
-                    const Text('Catégorie',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(PhosphorIcons.plus(), color: Colors.white, size: 12),
+                      const SizedBox(width: 4),
+                      const Text(
+                        'Catégorie',
                         style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white)),
-                  ]),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1873,24 +1929,29 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
         Text(
           'Ex. VIP1 2 000 · VIP2 5 000 — chaque catégorie a son prix, ses places et ses avantages.',
           style: TextStyle(
-              fontSize: 12, fontWeight: FontWeight.w600, color: context.tpInkMute),
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: context.tpInkMute,
+          ),
         ),
         const SizedBox(height: 10),
         if (_ticketCategories.isEmpty)
           Text(
             'Aucune catégorie pour l’instant. Ajoutes-en une, ou laisse un prix simple ci-dessous.',
             style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: context.tpInkSub),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: context.tpInkSub,
+            ),
           )
         else
-          ..._ticketCategories.asMap().entries.map((e) => _CatRow(
-                draft: e.value,
-                onTap: () => _openCategorySheet(editIndex: e.key),
-                onRemove: () =>
-                    setState(() => _ticketCategories.removeAt(e.key)),
-              )),
+          ..._ticketCategories.asMap().entries.map(
+            (e) => _CatRow(
+              draft: e.value,
+              onTap: () => _openCategorySheet(editIndex: e.key),
+              onRemove: () => setState(() => _ticketCategories.removeAt(e.key)),
+            ),
+          ),
       ],
     );
   }
@@ -2325,9 +2386,7 @@ class _EventCreateScreenState extends ConsumerState<EventCreateScreen> {
                 _RecapRow(
                   icon: PhosphorIcons.calendar(),
                   label: 'Début',
-                  value: _startAt != null
-                      ? _fmtFull(_startAt!)
-                      : 'Non défini',
+                  value: _startAt != null ? _fmtFull(_startAt!) : 'Non défini',
                   valueColor: _startAt == null ? kError : null,
                 ),
                 if (_endAt != null) ...[
@@ -2683,7 +2742,9 @@ class _EmojiPickerField extends StatelessWidget {
     return AnimatedBuilder(
       animation: Listenable.merge([emojiCtrl, emojiFocus]),
       builder: (context, _) {
-        final preview = emojiCtrl.text.trim().isEmpty ? fallbackEmoji : emojiCtrl.text.trim();
+        final preview = emojiCtrl.text.trim().isEmpty
+            ? fallbackEmoji
+            : emojiCtrl.text.trim();
         return Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -2749,10 +2810,7 @@ class _EmojiPickerField extends StatelessWidget {
                           child: TextField(
                             controller: emojiCtrl,
                             focusNode: emojiFocus,
-                            style: const TextStyle(
-                              fontSize: 24,
-                              height: 1.2,
-                            ),
+                            style: const TextStyle(fontSize: 24, height: 1.2),
                             textInputAction: TextInputAction.next,
                             onSubmitted: (_) => labelFocus.requestFocus(),
                             decoration: InputDecoration(
@@ -3000,8 +3058,8 @@ class _ItemSheetState extends State<_ItemSheet> {
     _selectedCategory = (init != null && widget.categories.contains(init))
         ? init
         : (widget.categoryMode && widget.categories.isNotEmpty
-            ? widget.categories.first
-            : null);
+              ? widget.categories.first
+              : null);
   }
 
   @override
@@ -3015,11 +3073,10 @@ class _ItemSheetState extends State<_ItemSheet> {
   }
 
   void _setQty(int v) => setState(() {
-        _qty = v.clamp(1, 9999);
-        _qtyCtrl.text = '$_qty';
-        _qtyCtrl.selection =
-            TextSelection.collapsed(offset: _qtyCtrl.text.length);
-      });
+    _qty = v.clamp(1, 9999);
+    _qtyCtrl.text = '$_qty';
+    _qtyCtrl.selection = TextSelection.collapsed(offset: _qtyCtrl.text.length);
+  });
 
   void _save() {
     final label = _labelCtrl.text.trim();
@@ -3636,7 +3693,8 @@ class _ModeCard extends StatelessWidget {
 class _Item {
   final String emoji;
   final String label;
-  final int qty; // nombre de places en nature pour cette option (1 unité = 1 place)
+  final int
+  qty; // nombre de places en nature pour cette option (1 unité = 1 place)
   final String? categoryName; // catégorie rattachée (mode par catégorie)
   const _Item({
     required this.emoji,
@@ -3649,15 +3707,29 @@ class _Item {
 // ── Catégories de billets : brouillon, ligne, et éditeur ──────────────────────
 
 const _catPalette = [
-  '#FF4B26', '#0EA5A4', '#E59A14', '#2563EB',
-  '#18A957', '#65A30D', '#E11D48', '#5B5CE6',
-  '#F97316', '#334155',
+  '#FF4B26',
+  '#0EA5A4',
+  '#E59A14',
+  '#2563EB',
+  '#18A957',
+  '#65A30D',
+  '#E11D48',
+  '#5B5CE6',
+  '#F97316',
+  '#334155',
 ];
 
 const _catPaletteNames = {
-  '#FF4B26': 'Corail', '#0EA5A4': 'Teal', '#E59A14': 'Ambre', '#2563EB': 'Cobalt',
-  '#18A957': 'Émeraude', '#65A30D': 'Olive', '#E11D48': 'Rubis', '#5B5CE6': 'Indigo',
-  '#F97316': 'Mandarine', '#334155': 'Ardoise',
+  '#FF4B26': 'Corail',
+  '#0EA5A4': 'Teal',
+  '#E59A14': 'Ambre',
+  '#2563EB': 'Cobalt',
+  '#18A957': 'Émeraude',
+  '#65A30D': 'Olive',
+  '#E11D48': 'Rubis',
+  '#5B5CE6': 'Indigo',
+  '#F97316': 'Mandarine',
+  '#334155': 'Ardoise',
 };
 
 Color _hexColor(String c, [Color fallback = kPrimary]) {
@@ -3685,22 +3757,25 @@ class _CatDraft {
   });
 
   Map<String, dynamic> toJson(int order) => {
-        'name': name,
-        'price': price,
-        if (capacity != null) 'capacity': capacity,
-        'advantages': advantages,
-        if (color.isNotEmpty) 'color': color,
-        'show_remaining': showRemaining,
-        'order': order,
-      };
+    'name': name,
+    'price': price,
+    if (capacity != null) 'capacity': capacity,
+    'advantages': advantages,
+    if (color.isNotEmpty) 'color': color,
+    'show_remaining': showRemaining,
+    'order': order,
+  };
 }
 
 class _CatRow extends StatelessWidget {
   final _CatDraft draft;
   final VoidCallback onTap;
   final VoidCallback onRemove;
-  const _CatRow(
-      {required this.draft, required this.onTap, required this.onRemove});
+  const _CatRow({
+    required this.draft,
+    required this.onTap,
+    required this.onRemove,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -3714,52 +3789,67 @@ class _CatRow extends StatelessWidget {
       button: true,
       label: 'Modifier la catégorie ${draft.name}',
       child: GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: context.tpCard,
-          borderRadius: BorderRadius.circular(Radii.lg),
-          border: Border.all(color: context.tpHair),
-        ),
-        child: Row(children: [
-          Container(
-            width: 8, height: 8,
-            decoration: BoxDecoration(
-                color: _hexColor(draft.color), shape: BoxShape.circle),
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: context.tpCard,
+            borderRadius: BorderRadius.circular(Radii.lg),
+            border: Border.all(color: context.tpHair),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(draft.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: context.tpInk)),
-              Text(sub,
-                  style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: context.tpInkSub)),
-            ]),
-          ),
-          Semantics(
-            button: true,
-            label: 'Supprimer la catégorie ${draft.name}',
-            child: GestureDetector(
-              onTap: onRemove,
-              child: Container(
-                width: 44, height: 44,
-                alignment: Alignment.center,
-                child: Icon(PhosphorIcons.trash(), color: kError, size: 18),
+          child: Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: _hexColor(draft.color),
+                  shape: BoxShape.circle,
+                ),
               ),
-            ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      draft.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: context.tpInk,
+                      ),
+                    ),
+                    Text(
+                      sub,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: context.tpInkSub,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Semantics(
+                button: true,
+                label: 'Supprimer la catégorie ${draft.name}',
+                child: GestureDetector(
+                  onTap: onRemove,
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    alignment: Alignment.center,
+                    child: Icon(PhosphorIcons.trash(), color: kError, size: 18),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ]),
-      ),
+        ),
       ),
     );
   }
@@ -3769,8 +3859,7 @@ class _CategorySheet extends StatefulWidget {
   final _CatDraft? initial;
   final void Function(_CatDraft) onSave;
   final VoidCallback? onDelete;
-  const _CategorySheet(
-      {this.initial, required this.onSave, this.onDelete});
+  const _CategorySheet({this.initial, required this.onSave, this.onDelete});
 
   @override
   State<_CategorySheet> createState() => _CategorySheetState();
@@ -3790,7 +3879,9 @@ class _CategorySheetState extends State<_CategorySheet> {
     super.initState();
     final i = widget.initial;
     _nameCtrl = TextEditingController(text: i?.name ?? '');
-    _priceCtrl = TextEditingController(text: i != null ? i.price.toString() : '');
+    _priceCtrl = TextEditingController(
+      text: i != null ? i.price.toString() : '',
+    );
     _capacityCtrl = TextEditingController(text: i?.capacity?.toString() ?? '');
     _advantages = List<String>.from(i?.advantages ?? const []);
     _color = (i != null && i.color.isNotEmpty) ? i.color : _catPalette.first;
@@ -3819,44 +3910,58 @@ class _CategorySheetState extends State<_CategorySheet> {
     final name = _nameCtrl.text.trim();
     final price = int.tryParse(_priceCtrl.text.trim());
     if (name.isEmpty || price == null || price < 0) return;
-    widget.onSave(_CatDraft(
-      name: name,
-      price: price,
-      capacity: int.tryParse(_capacityCtrl.text.trim()),
-      advantages: _advantages,
-      color: _color,
-      showRemaining: _showRemaining,
-    ));
+    widget.onSave(
+      _CatDraft(
+        name: name,
+        price: price,
+        capacity: int.tryParse(_capacityCtrl.text.trim()),
+        advantages: _advantages,
+        color: _color,
+        showRemaining: _showRemaining,
+      ),
+    );
     Navigator.pop(context);
   }
 
   InputDecoration _dec(BuildContext c, String hint) => InputDecoration(
-        hintText: hint,
-        hintStyle: TextStyle(
-            fontSize: 13, fontWeight: FontWeight.w600, color: c.tpInkMute),
-        filled: true,
-        fillColor: c.tpCard,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(Radii.button),
-            borderSide: BorderSide.none),
-      );
+    hintText: hint,
+    hintStyle: TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: c.tpInkMute,
+    ),
+    filled: true,
+    fillColor: c.tpCard,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(Radii.button),
+      borderSide: BorderSide.none,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final inputStyle = TextStyle(
-        fontSize: 14, fontWeight: FontWeight.w700, color: context.tpInk);
+      fontSize: 14,
+      fontWeight: FontWeight.w700,
+      color: context.tpInk,
+    );
     final labelStyle = TextStyle(
-        fontSize: 12.5, fontWeight: FontWeight.w800, color: context.tpInkSub);
+      fontSize: 12.5,
+      fontWeight: FontWeight.w800,
+      color: context.tpInkSub,
+    );
 
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: Container(
         decoration: BoxDecoration(
           color: context.tpBg,
-          borderRadius:
-              const BorderRadius.vertical(top: Radius.circular(Radii.cardLg)),
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(Radii.cardLg),
+          ),
         ),
         padding: const EdgeInsets.fromLTRB(Sp.md, 14, Sp.md, 24),
         child: SingleChildScrollView(
@@ -3866,58 +3971,69 @@ class _CategorySheetState extends State<_CategorySheet> {
             children: [
               Center(
                 child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                        color: context.tpHair,
-                        borderRadius: BorderRadius.circular(2))),
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: context.tpHair,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
               ),
               const SizedBox(height: 16),
               Text(
-                  widget.initial == null
-                      ? 'Nouvelle catégorie'
-                      : 'Modifier la catégorie',
-                  style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w900,
-                      color: context.tpInk)),
+                widget.initial == null
+                    ? 'Nouvelle catégorie'
+                    : 'Modifier la catégorie',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w900,
+                  color: context.tpInk,
+                ),
+              ),
               const SizedBox(height: 16),
               Text('Nom (libre)', style: labelStyle),
               const SizedBox(height: 6),
               TextField(
-                  controller: _nameCtrl,
-                  decoration: _dec(context, 'Ex. VIP1, Carré Or…'),
-                  style: inputStyle),
+                controller: _nameCtrl,
+                decoration: _dec(context, 'Ex. VIP1, Carré Or…'),
+                style: inputStyle,
+              ),
               const SizedBox(height: 12),
-              Row(children: [
-                Expanded(
-                  child: Column(
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('Prix (FCFA)', style: labelStyle),
                         const SizedBox(height: 6),
                         TextField(
-                            controller: _priceCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: _dec(context, 'Ex. 5000'),
-                            style: inputStyle),
-                      ]),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
+                          controller: _priceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _dec(context, 'Ex. 5000'),
+                          style: inputStyle,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('Places (vide = illimité)', style: labelStyle),
                         const SizedBox(height: 6),
                         TextField(
-                            controller: _capacityCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: _dec(context, 'Ex. 100'),
-                            style: inputStyle),
-                      ]),
-                ),
-              ]),
+                          controller: _capacityCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _dec(context, 'Ex. 100'),
+                          style: inputStyle,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 14),
               Text('Couleur', style: labelStyle),
               const SizedBox(height: 8),
@@ -3943,11 +4059,18 @@ class _CategorySheetState extends State<_CategorySheet> {
                               color: _hexColor(c),
                               shape: BoxShape.circle,
                               border: Border.all(
-                                  color: selected ? context.tpInk : Colors.transparent,
-                                  width: 2.5),
+                                color: selected
+                                    ? context.tpInk
+                                    : Colors.transparent,
+                                width: 2.5,
+                              ),
                             ),
                             child: selected
-                                ? Icon(PhosphorIconsBold.check, color: Colors.white, size: 16)
+                                ? Icon(
+                                    PhosphorIconsBold.check,
+                                    color: Colors.white,
+                                    size: 16,
+                                  )
                                 : null,
                           ),
                         ),
@@ -3959,101 +4082,137 @@ class _CategorySheetState extends State<_CategorySheet> {
               const SizedBox(height: 14),
               Text('Avantages', style: labelStyle),
               const SizedBox(height: 8),
-              Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _advCtrl,
-                    onSubmitted: (_) => _addAdvantage(),
-                    decoration: _dec(context, 'Ex. Accès backstage'),
-                    style: inputStyle,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Semantics(
-                  button: true,
-                  label: 'Ajouter un avantage',
-                  child: GestureDetector(
-                    onTap: _addAdvantage,
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                          color: kPrimary,
-                          borderRadius: BorderRadius.circular(Radii.md)),
-                      child: Icon(PhosphorIcons.plus(), color: Colors.white, size: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _advCtrl,
+                      onSubmitted: (_) => _addAdvantage(),
+                      decoration: _dec(context, 'Ex. Accès backstage'),
+                      style: inputStyle,
                     ),
                   ),
-                ),
-              ]),
+                  const SizedBox(width: 8),
+                  Semantics(
+                    button: true,
+                    label: 'Ajouter un avantage',
+                    child: GestureDetector(
+                      onTap: _addAdvantage,
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: kPrimary,
+                          borderRadius: BorderRadius.circular(Radii.md),
+                        ),
+                        child: Icon(
+                          PhosphorIcons.plus(),
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               if (_advantages.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                ..._advantages.asMap().entries.map((e) => Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Row(children: [
-                        Icon(PhosphorIcons.checkCircle(), color: kSuccess, size: 16),
+                ..._advantages.asMap().entries.map(
+                  (e) => Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      children: [
+                        Icon(
+                          PhosphorIcons.checkCircle(),
+                          color: kSuccess,
+                          size: 16,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(e.value,
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: context.tpInk)),
+                          child: Text(
+                            e.value,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: context.tpInk,
+                            ),
+                          ),
                         ),
                         Semantics(
                           button: true,
                           label: 'Retirer l\'avantage ${e.value}',
                           child: GestureDetector(
-                            onTap: () => setState(() => _advantages.removeAt(e.key)),
+                            onTap: () =>
+                                setState(() => _advantages.removeAt(e.key)),
                             child: Container(
-                              width: 44, height: 44,
+                              width: 44,
+                              height: 44,
                               alignment: Alignment.center,
-                              child: Icon(PhosphorIcons.x(),
-                                  color: context.tpInkMute, size: 16),
+                              child: Icon(
+                                PhosphorIcons.x(),
+                                color: context.tpInkMute,
+                                size: 16,
+                              ),
                             ),
                           ),
                         ),
-                      ]),
-                    )),
+                      ],
+                    ),
+                  ),
+                ),
               ],
               const SizedBox(height: 6),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('Afficher les places restantes',
-                    style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: context.tpInk)),
+                title: Text(
+                  'Afficher les places restantes',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: context.tpInk,
+                  ),
+                ),
                 value: _showRemaining,
                 onChanged: (v) => setState(() => _showRemaining = v),
               ),
               const SizedBox(height: 14),
-              Row(children: [
-                if (widget.onDelete != null) ...[
-                  Expanded(
-                    child: TextButton(
-                      onPressed: () {
-                        widget.onDelete!();
-                        Navigator.pop(context);
-                      },
-                      style: TextButton.styleFrom(
-                        backgroundColor: kError.withValues(alpha: 0.10),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(Radii.button)),
-                      ),
-                      child: const Text('Supprimer',
+              Row(
+                children: [
+                  if (widget.onDelete != null) ...[
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () {
+                          widget.onDelete!();
+                          Navigator.pop(context);
+                        },
+                        style: TextButton.styleFrom(
+                          backgroundColor: kError.withValues(alpha: 0.10),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(Radii.button),
+                          ),
+                        ),
+                        child: const Text(
+                          'Supprimer',
                           style: TextStyle(
-                              fontWeight: FontWeight.w800, color: kError)),
+                            fontWeight: FontWeight.w800,
+                            color: kError,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    flex: 2,
+                    child: TpButton(
+                      label: 'Enregistrer',
+                      fullWidth: true,
+                      onPressed: _save,
                     ),
                   ),
-                  const SizedBox(width: 10),
                 ],
-                Expanded(
-                  flex: 2,
-                  child: TpButton(
-                      label: 'Enregistrer', fullWidth: true, onPressed: _save),
-                ),
-              ]),
+              ),
             ],
           ),
         ),

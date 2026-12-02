@@ -14,7 +14,12 @@ import '../../core/providers/auth_provider.dart' show authNotifierProvider, Auth
 import '../../core/providers/chat_provider.dart';
 import '../../core/services/chat_service.dart';
 import '../../core/services/chat_websocket_service.dart';
-import 'chat_thread_screen.dart' show EventModeBanner;
+import 'chat_thread_screen.dart' show EventModeBanner, ChatImageContent, ChatVoiceContent;
+import 'image_viewer_screen.dart';
+import 'multi_image_preview_screen.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 import 'room_members_sheet.dart';
 import '../../theme/colors.dart';
 import '../../theme/gradients.dart';
@@ -58,6 +63,8 @@ class _CommunityChatScreenState extends ConsumerState<CommunityChatScreen> {
 
   void _listenTyping(String roomId) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Thread déjà en mémoire (état potentiellement figé) → rattrapage REST.
+      ref.read(chatThreadProvider(roomId).notifier).resync();
       final ws = ref.read(chatWebSocketServiceProvider(roomId));
       _typingSub?.cancel();
       _typingSub = ws.typing.listen((e) {
@@ -166,6 +173,61 @@ class _CommunityChatScreenState extends ConsumerState<CommunityChatScreen> {
       isScrollControlled: true,
       builder: (_) => RoomMembersSheet(room: room),
     );
+  }
+
+  // ── Médias (admins uniquement) : photos galerie / appareil photo, notes vocales ──
+
+  Future<void> _openImagePreview(String roomId, List<File> files) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MultiImagePreviewScreen(
+          roomId: roomId,
+          files: files,
+          attachEvent: _attachEvent,
+        ),
+      ),
+    );
+    _scrollToBottom();
+  }
+
+  Future<void> _pickPhotos(String roomId) async {
+    final picked = await ImagePicker().pickMultiImage(imageQuality: 80);
+    if (picked.isEmpty || !mounted) return;
+    await _openImagePreview(roomId, picked.map((f) => File(f.path)).toList());
+  }
+
+  Future<void> _takePhoto(String roomId) async {
+    XFile? shot;
+    try {
+      shot = await ImagePicker().pickImage(
+        source: ImageSource.camera, imageQuality: 80, preferredCameraDevice: CameraDevice.rear,
+      );
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      TpToast.warning(
+        context,
+        e.code == 'camera_access_denied'
+            ? 'Accès à l\'appareil photo refusé — autorise-le dans les réglages.'
+            : 'Appareil photo indisponible.',
+      );
+      return;
+    }
+    if (shot == null || !mounted) return;
+    await _openImagePreview(roomId, [File(shot.path)]);
+  }
+
+  Future<void> _recordVoice(String roomId) async {
+    final result = await showModalBottomSheet<(String, int)>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isDismissible: false,
+      enableDrag: false,
+      builder: (_) => const _VoiceRecordSheet(),
+    );
+    if (result == null || !mounted) return;
+    await ref.read(chatThreadProvider(roomId).notifier)
+        .sendVoiceMessage(result.$1, result.$2, attachEvent: _attachEvent);
+    _scrollToBottom();
   }
 
   Future<void> _sendPost(String roomId) async {
@@ -446,7 +508,8 @@ class _CommunityChatScreenState extends ConsumerState<CommunityChatScreen> {
         final showDay = i == 0 || !_sameDay(messages[i - 1].createdAt, msg.createdAt);
         return Column(children: [
           if (showDay) _buildDaySeparator(context, msg.createdAt),
-          if (msg.isAnnouncement)
+          // Photo / note vocale : réservées aux admins → toujours en publication.
+          if (msg.isAnnouncement || msg.imageUrl != null || msg.voiceUrl != null)
             _CommunityPost(message: msg, roomId: room.id)
           else
             _CommunityComment(message: msg, isMe: msg.sender.id == myId, roomId: room.id),
@@ -513,7 +576,14 @@ class _CommunityChatScreenState extends ConsumerState<CommunityChatScreen> {
                 final hasText = value.text.isNotEmpty;
                 return Row(
                   children: [
-                    const TpAvatar(name: 'Moi', size: 36),
+                    if (isAdmin && !hasText)
+                      _ComposerIconBtn(
+                        icon: PhosphorIcons.image(),
+                        label: 'Choisir des photos dans la galerie',
+                        onTap: () => _pickPhotos(roomId),
+                      )
+                    else
+                      const TpAvatar(name: 'Moi', size: 36),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Container(
@@ -533,12 +603,45 @@ class _CommunityChatScreenState extends ConsumerState<CommunityChatScreen> {
                             hintStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.tpInkMute),
                             border: InputBorder.none,
                             isDense: true,
+                            suffixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                            suffixIcon: (isAdmin && !hasText)
+                                ? Semantics(
+                                    button: true, label: 'Prendre une photo',
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => _takePhoto(roomId),
+                                      child: SizedBox(
+                                        width: 40, height: 40,
+                                        child: Icon(PhosphorIcons.camera(), color: context.tpInkSub, size: 21),
+                                      ),
+                                    ),
+                                  )
+                                : null,
                           ),
                           onSubmitted: (_) => _sendPost(roomId),
                           textInputAction: TextInputAction.send,
                         ),
                       ),
                     ),
+                    if (isAdmin && !hasText) ...[
+                      const SizedBox(width: 8),
+                      Semantics(
+                        button: true,
+                        label: 'Enregistrer une note vocale',
+                        child: GestureDetector(
+                          onTap: () => _recordVoice(roomId),
+                          child: Container(
+                            width: 44, height: 44,
+                            decoration: BoxDecoration(
+                              gradient: trackpartyGradient,
+                              borderRadius: BorderRadius.circular(Radii.button),
+                              boxShadow: Shadows.brand,
+                            ),
+                            child: Icon(PhosphorIcons.microphone(PhosphorIconsStyle.fill), color: Colors.white, size: 20),
+                          ),
+                        ),
+                      ),
+                    ],
                     if (hasText) ...[
                       const SizedBox(width: 8),
                       Semantics(
@@ -647,6 +750,29 @@ class _CommunityPost extends ConsumerWidget {
             Text(message.content,
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600,
                   color: context.tpInk, height: 1.45)),
+          ],
+          // Photo (le type peut être « annonce » : on se fie à l'URL)
+          if (message.imageUrl != null) ...[
+            const SizedBox(height: 10),
+            ChatImageContent(
+              imageUrls: [message.imageUrl!],
+              isMe: false,
+              onTapIndex: (i) => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ImageViewerScreen(images: [message.imageUrl!], initialIndex: i),
+                ),
+              ),
+            ),
+          ],
+          // Note vocale
+          if (message.voiceUrl != null) ...[
+            const SizedBox(height: 10),
+            ChatVoiceContent(
+              voiceUrl: message.voiceUrl,
+              duration: message.voiceDuration ?? 0,
+              isMe: false,
+              seed: message.id,
+            ),
           ],
           // Carte événement si attachée
           if (data != null) ...[
@@ -1023,6 +1149,202 @@ class _TypingBanner extends StatelessWidget {
           style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
               color: context.tpInkMute, fontStyle: FontStyle.italic),
         ),
+      ),
+    );
+  }
+}
+
+
+// ── Barre de saisie : bouton icône ────────────────────────────────────────────
+
+class _ComposerIconBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const _ComposerIconBtn({required this.icon, required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 44, height: 44,
+          decoration: BoxDecoration(
+            color: context.tpBg,
+            borderRadius: BorderRadius.circular(Radii.button),
+            border: Border.all(color: context.tpHair),
+          ),
+          child: Icon(icon, color: context.tpInkSub, size: 20),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Enregistrement d'une note vocale (admins de la communauté) ──────────────
+
+class _VoiceRecordSheet extends StatefulWidget {
+  const _VoiceRecordSheet();
+
+  @override
+  State<_VoiceRecordSheet> createState() => _VoiceRecordSheetState();
+}
+
+class _VoiceRecordSheetState extends State<_VoiceRecordSheet> {
+  static const _maxSeconds = 300; // 5 min
+
+  final _recorder = AudioRecorder();
+  Timer? _timer;
+  int _secs = 0;
+  bool _recording = false;
+  bool _paused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    try {
+      if (!await _recorder.hasPermission()) {
+        if (!mounted) return;
+        TpToast.warning(context, 'Permission micro refusée — autorise le micro dans les réglages.');
+        Navigator.pop(context);
+        return;
+      }
+      final dir = await getTemporaryDirectory();
+      final path = '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
+      HapticFeedback.mediumImpact();
+      if (!mounted) return;
+      setState(() => _recording = true);
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted || _paused) return;
+        setState(() => _secs++);
+        if (_secs >= _maxSeconds) _send();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      TpToast.error(context, 'Erreur micro : $e');
+      Navigator.pop(context);
+    }
+  }
+
+  Future<void> _togglePause() async {
+    if (_paused) {
+      await _recorder.resume();
+    } else {
+      await _recorder.pause();
+    }
+    if (mounted) setState(() => _paused = !_paused);
+  }
+
+  Future<void> _cancel() async {
+    _timer?.cancel();
+    await _recorder.cancel();
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _send() async {
+    _timer?.cancel();
+    final path = await _recorder.stop();
+    if (!mounted) return;
+    if (path == null || _secs < 1) {
+      TpToast.warning(context, 'Note vocale trop courte.');
+      Navigator.pop(context);
+      return;
+    }
+    Navigator.pop(context, (path, _secs));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _recorder.dispose();
+    super.dispose();
+  }
+
+  String get _fmt =>
+      '${(_secs ~/ 60).toString().padLeft(2, '0')}:${(_secs % 60).toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: context.tpBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.cardLg)),
+      ),
+      padding: EdgeInsets.fromLTRB(Sp.md, 20, Sp.md, MediaQuery.of(context).padding.bottom + 20),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Container(
+            width: 10, height: 10,
+            decoration: BoxDecoration(
+              color: _paused || !_recording ? context.tpInkMute : kError,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(_paused ? 'En pause · $_fmt' : 'Enregistrement · $_fmt',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: context.tpInk)),
+        ]),
+        const SizedBox(height: 6),
+        Text('Note vocale pour la communauté',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.tpInkSub)),
+        const SizedBox(height: 22),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+          _RoundBtn(icon: PhosphorIcons.trash(), color: kError, label: 'Annuler', onTap: _cancel),
+          _RoundBtn(
+            icon: _paused ? PhosphorIcons.microphone() : PhosphorIcons.pause(),
+            color: context.tpInkSub,
+            label: _paused ? 'Reprendre' : 'Pause',
+            onTap: _recording ? _togglePause : null,
+          ),
+          _RoundBtn(
+            icon: PhosphorIcons.paperPlaneTilt(PhosphorIconsStyle.fill),
+            color: kPrimary,
+            label: 'Envoyer',
+            filled: true,
+            onTap: _recording ? _send : null,
+          ),
+        ]),
+      ]),
+    );
+  }
+}
+
+class _RoundBtn extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final VoidCallback? onTap;
+  final bool filled;
+  const _RoundBtn({required this.icon, required this.color, required this.label, this.onTap, this.filled = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 56, height: 56,
+            decoration: BoxDecoration(
+              gradient: filled ? trackpartyGradient : null,
+              color: filled ? null : color.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: filled ? Colors.white : color, size: 24),
+          ),
+          const SizedBox(height: 6),
+          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.tpInkSub)),
+        ]),
       ),
     );
   }

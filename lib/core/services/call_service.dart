@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../config/env.dart';
@@ -474,9 +475,14 @@ class CallService {
   Future<void> _connectSignaling(String callId) async {
     final token = await TokenStorage.getAccessToken();
     if (token == null) throw Exception('Non authentifié');
-    final uri = Uri.parse('${Env.wsBaseUrl}/call/$callId/?token=$token');
-    debugPrint('📞 Signaling: connexion à $uri');
-    _sigWs = WebSocketChannel.connect(uri);
+    // Jeton dans l'en-tête Authorization, JAMAIS dans l'URL (logs serveur).
+    final uri = Uri.parse('${Env.wsBaseUrl}/call/$callId/');
+    debugPrint('📞 Signaling: connexion à ${uri.path}');
+    _sigWs = IOWebSocketChannel.connect(
+      uri,
+      headers: {'Authorization': 'Bearer $token'},
+      connectTimeout: const Duration(seconds: 10),
+    );
     await _sigWs!.ready; // lève si le handshake échoue (403, DNS) → remonte au catch appelant
     _sigSub = _sigWs!.stream.listen(
       _onSignal,

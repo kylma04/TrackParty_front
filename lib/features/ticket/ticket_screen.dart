@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -8,7 +7,13 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'dart:async';
 
+import '../../core/api/api_exception.dart';
 import '../../core/models/chat_model.dart';
+import '../../core/models/resale_model.dart';
+import '../../core/services/resale_service.dart';
+import '../../core/utils/format.dart';
+import '../../core/utils/ticket_qr.dart';
+import '../resale/resale_widgets.dart';
 import '../../core/models/ticket_model.dart';
 import '../../core/providers/ticket_provider.dart';
 import '../../core/services/invitation_service.dart';
@@ -112,37 +117,39 @@ class _TicketBody extends StatelessWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(Sp.md, 8, Sp.md, MediaQuery.of(context).padding.bottom + 16),
             child: Column(children: [
-              if (ticket.isTransferable && ticket.eventStart.isAfter(DateTime.now())) ...[
-                _TransferButton(ticket: ticket),
+              if (ticket.pendingTransfer != null) ...[
+                _PendingTransferBanner(ticket: ticket),
                 const SizedBox(height: 8),
+              ] else if (ticket.resaleListing != null) ...[
+                _ListedBanner(ticket: ticket),
+                const SizedBox(height: 8),
+              ] else ...[
+                if (ticket.isTransferable && ticket.eventStart.isAfter(DateTime.now())) ...[
+                  _TransferButton(ticket: ticket),
+                  const SizedBox(height: 8),
+                ],
+                // Revente possible même après la fermeture des ventes / le début
+                // de l'event (empêchement), tant que le billet n'est pas scanné.
+                if (ticket.isResellable && !ticket.checkedIn) ...[
+                  _SellButton(ticket: ticket),
+                  const SizedBox(height: 8),
+                ],
               ],
               if (ticket.isInKind && !ticket.checkedIn && ticket.eventStart.isAfter(DateTime.now())) ...[
                 _CancelNatureButton(ticket: ticket),
                 const SizedBox(height: 8),
               ],
-              Semantics(
-                button: true,
-                label: 'Copier le token du billet',
-                child: GestureDetector(
-                onTap: () {
-                  Clipboard.setData(ClipboardData(text: ticket.token));
-                  TpToast.success(context, 'Token copié !');
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  decoration: BoxDecoration(
-                      color: context.tpCard,
-                      borderRadius: BorderRadius.circular(Radii.button),
-                      border: Border.all(color: context.tpHair)),
-                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon(PhosphorIcons.copy(), color: context.tpInkSub, size: 16),
-                    const SizedBox(width: 8),
-                    Text('Copier le token',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.tpInkSub)),
-                  ]),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(PhosphorIcons.arrowsClockwise(), color: context.tpInkMute, size: 14),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    'QR sécurisé : il change régulièrement, une capture d\'écran ne passe pas.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.tpInkMute),
+                  ),
                 ),
-                ),
-              ),
+              ]),
             ]),
           ),
       ]),
@@ -305,15 +312,7 @@ class _TicketCard extends StatelessWidget {
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(Radii.lg),
                     boxShadow: Shadows.md),
-                child: QrImageView(
-                  data: ticket.token,
-                  version: QrVersions.auto,
-                  size: 200,
-                  eyeStyle: const QrEyeStyle(
-                      eyeShape: QrEyeShape.square, color: kInkLight),
-                  dataModuleStyle: const QrDataModuleStyle(
-                      dataModuleShape: QrDataModuleShape.square, color: kInkLight),
-                ),
+                child: _DynamicQr(ticket: ticket),
               ),
               if (expired)
                 Container(
@@ -412,15 +411,20 @@ class _TransferButton extends ConsumerWidget {
   const _TransferButton({required this.ticket});
 
   Future<void> _open(BuildContext context, WidgetRef ref) async {
-    final ok = await showModalBottomSheet<bool>(
+    final outcome = await showModalBottomSheet<TransferOutcome>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _TransferSheet(ticket: ticket),
     );
-    if (ok == true && context.mounted) {
-      ref.invalidate(myTicketProvider(ticket.eventId));
-      ref.invalidate(myTicketsProvider);
+    if (outcome == null || !context.mounted) return;
+    ref.invalidate(myTicketProvider(ticket.eventId));
+    ref.invalidate(myTicketsProvider);
+    if (outcome.pendingApproval) {
+      // Event privé : le billet reste à l'utilisateur jusqu'à validation.
+      TpToast.info(context, "Transfert envoyé à l'organisateur pour validation.");
+      context.pop();
+    } else {
       context.pop(); // l'utilisateur ne détient plus le billet
     }
   }
@@ -571,8 +575,11 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
     final confirmed = await TpConfirmSheet.show(
       context,
       title: 'Transférer à ${user.displayName} ?',
-      body: 'Tu perdras l’accès à ce billet : il devient le sien et son QR sera '
-          'régénéré. Action définitive.',
+      body: widget.ticket.isPrivateEvent
+          ? 'Événement privé : l’organisateur doit valider le transfert. Une fois '
+              'validé, le billet devient le sien, son QR est régénéré et tu perds l’accès.'
+          : 'Tu perdras l’accès à ce billet : il devient le sien et son QR sera '
+              'régénéré. Action définitive.',
       confirmLabel: 'Transférer',
       icon: PhosphorIcons.paperPlaneTilt(),
     );
@@ -580,17 +587,20 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
 
     setState(() => _busyId = user.id);
     try {
-      await ref.read(ticketServiceProvider).transferTicket(widget.ticket.id, user.id);
+      final outcome =
+          await ref.read(ticketServiceProvider).transferTicket(widget.ticket.id, user.id);
       if (!mounted) return;
-      Navigator.pop(context, true);
-      messenger.showSnackBar(
-        SnackBar(content: Text('Billet transféré à ${user.displayName}.')),
-      );
-    } catch (_) {
+      Navigator.pop(context, outcome);
+      if (!outcome.pendingApproval) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Billet transféré à ${user.displayName}.')),
+        );
+      }
+    } catch (e) {
       if (!mounted) return;
       setState(() => _busyId = null);
       messenger.showSnackBar(
-        const SnackBar(content: Text('Échec du transfert. Réessaie.')),
+        SnackBar(content: Text(e is ApiException ? e.message : 'Échec du transfert. Réessaie.')),
       );
     }
   }
@@ -714,6 +724,228 @@ class _TransferSheetState extends ConsumerState<_TransferSheet> {
           ),
         );
       },
+    );
+  }
+}
+
+
+// ── Revente (marketplace) ─────────────────────────────────────────────────────
+
+class _SellButton extends ConsumerWidget {
+  final TicketModel ticket;
+  const _SellButton({required this.ticket});
+
+  Future<void> _open(BuildContext context, WidgetRef ref) async {
+    final listing = await SellTicketSheet.show(context, ticket);
+    if (listing == null || !context.mounted) return;
+    ref.invalidate(myTicketProvider(ticket.eventId));
+    ref.invalidate(myTicketsProvider);
+    TpToast.success(context, 'Billet mis en vente !');
+    context.pop();
+    context.push('/resale/${listing.id}');
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Semantics(
+      button: true,
+      label: 'Revendre ce billet',
+      child: GestureDetector(
+        onTap: () => _open(context, ref),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            color: context.tpCard,
+            borderRadius: BorderRadius.circular(Radii.button),
+            border: Border.all(color: kPrimary.withValues(alpha: 0.5)),
+          ),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(PhosphorIcons.storefront(), color: kPrimary, size: 16),
+            const SizedBox(width: 8),
+            const Text('Revendre ce billet',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: kPrimary)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Le billet est en vente : statut + accès à l'annonce.
+class _ListedBanner extends StatelessWidget {
+  final TicketModel ticket;
+  const _ListedBanner({required this.ticket});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = ticket.resaleListing!;
+    final pending = l.status == 'pending_approval';
+    return Semantics(
+      button: true,
+      label: 'Voir mon annonce de revente',
+      child: GestureDetector(
+        onTap: () => context.push('/resale/${l.id}'),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: kPrimary.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(Radii.button),
+          ),
+          child: Row(children: [
+            Icon(PhosphorIcons.storefront(PhosphorIconsStyle.fill), color: kPrimary, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  pending
+                      ? 'Vente en attente de l\'organisateur'
+                      : 'En vente · ${formatFcfa(l.askingPrice)}',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: context.tpInk),
+                ),
+                Text(
+                  pending
+                      ? 'Ton QR reste valable jusqu\'à la validation.'
+                      : '${l.interestsCount} intéressé${l.interestsCount > 1 ? 's' : ''} · ton QR reste valable tant que tu n\'as pas vendu',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.tpInkSub),
+                ),
+              ]),
+            ),
+            Icon(PhosphorIcons.caretRight(), color: context.tpInkMute, size: 16),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Transfert d'event privé en attente de validation par l'organisateur.
+class _PendingTransferBanner extends ConsumerStatefulWidget {
+  final TicketModel ticket;
+  const _PendingTransferBanner({required this.ticket});
+
+  @override
+  ConsumerState<_PendingTransferBanner> createState() => _PendingTransferBannerState();
+}
+
+class _PendingTransferBannerState extends ConsumerState<_PendingTransferBanner> {
+  bool _busy = false;
+
+  Future<void> _cancel() async {
+    final ok = await TpConfirmSheet.show(
+      context,
+      title: 'Annuler le transfert ?',
+      body: 'La demande envoyée à l\'organisateur sera annulée. Tu gardes ton billet.',
+      confirmLabel: 'Annuler le transfert',
+      icon: PhosphorIcons.xCircle(),
+    );
+    if (!ok) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(resaleServiceProvider).cancelTransferRequest(widget.ticket.pendingTransfer!.id);
+      if (!mounted) return;
+      ref.invalidate(myTicketProvider(widget.ticket.eventId));
+      ref.invalidate(myTicketsProvider);
+      TpToast.success(context, 'Transfert annulé.');
+      context.pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      TpToast.error(context, resaleErrorMessage(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.ticket.pendingTransfer!;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: kWarning.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(Radii.button),
+      ),
+      child: Row(children: [
+        Icon(PhosphorIcons.hourglassMedium(PhosphorIconsStyle.fill), color: kWarning, size: 20),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              p.kind == 'resale' ? 'Revente en attente de validation' : 'Transfert en attente de validation',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: context.tpInk),
+            ),
+            Text('Vers ${p.toUserName} · l\'organisateur doit valider',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.tpInkSub)),
+          ]),
+        ),
+        TextButton(
+          onPressed: _busy ? null : _cancel,
+          child: const Text('Annuler', style: TextStyle(color: kError, fontWeight: FontWeight.w800)),
+        ),
+      ]),
+    );
+  }
+}
+
+
+// ── QR dynamique (change toutes les `qrRotationSeconds`) ─────────────────────
+
+class _DynamicQr extends StatefulWidget {
+  final TicketModel ticket;
+  const _DynamicQr({required this.ticket});
+
+  @override
+  State<_DynamicQr> createState() => _DynamicQrState();
+}
+
+class _DynamicQrState extends State<_DynamicQr> {
+  Timer? _timer;
+  late String _payload;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  @override
+  void didUpdateWidget(covariant _DynamicQr old) {
+    super.didUpdateWidget(old);
+    if (old.ticket.token != widget.ticket.token) _refresh();
+  }
+
+  void _refresh() {
+    _timer?.cancel();
+    final t = widget.ticket;
+    final now = t.serverNow;
+    _payload = t.token.isEmpty
+        ? ''
+        : TicketQr.payload(
+            token: t.token, ticketId: t.id, now: now, rotationSeconds: t.qrRotationSeconds);
+    // Reprogramme au prochain changement de fenêtre (+1 s de marge).
+    final wait = TicketQr.nextRotation(now, t.qrRotationSeconds).difference(now) +
+        const Duration(seconds: 1);
+    _timer = Timer(wait, () {
+      if (mounted) setState(_refresh);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_payload.isEmpty) {
+      return const SizedBox(width: 200, height: 200);
+    }
+    return QrImageView(
+      data: _payload,
+      version: QrVersions.auto,
+      size: 200,
+      eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: kInkLight),
+      dataModuleStyle:
+          const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: kInkLight),
     );
   }
 }

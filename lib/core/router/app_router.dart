@@ -17,6 +17,7 @@ import '../../features/chat/chat_thread_screen.dart';
 import '../../features/chat/community_chat_screen.dart';
 import '../../features/chat/new_chat_screen.dart';
 import '../../features/calls/incoming_call_screen.dart';
+import '../../features/calls/active_call_screen.dart';
 import '../../features/calls/outgoing_call_screen.dart';
 import '../../features/calls/call_background_screen.dart';
 import '../../features/calls/call_history_screen.dart';
@@ -40,7 +41,6 @@ import '../../features/event/event_boost_screen.dart';
 import '../../features/event/event_invite_screen.dart';
 import '../../features/billing/plans_screen.dart';
 import '../../features/payment/payment_screen.dart';
-import '../../features/event/order_cart_screen.dart';
 import '../../features/event/co_organizer_invitations_screen.dart';
 import '../../features/event/event_create_screen.dart';
 import '../models/event_model.dart';
@@ -64,6 +64,9 @@ import '../../features/system/maintenance_screen.dart';
 import 'main_shell.dart';
 import '../../features/profile/identity_verification_screen.dart';
 import '../../features/ticket/event_tickets_screen.dart';
+import '../../features/resale/marketplace_screen.dart';
+import '../../features/resale/resale_listing_screen.dart';
+import '../../features/resale/transfer_requests_screen.dart';
 
 // ── Router provider ───────────────────────────────────────────────────────────
 
@@ -131,6 +134,13 @@ final _routes = [
     path: '/call/incoming',
     builder: (_, _) => const IncomingCallScreen(),
   ),
+  // Appel en cours : route du routeur (et non un MaterialPageRoute impératif)
+  // pour survivre aux reconstructions de go_router (refresh auth/maintenance),
+  // qui faisaient disparaître l'écran d'appel actif au moment de décrocher.
+  GoRoute(
+    path: '/call/active',
+    builder: (_, _) => const ActiveCallScreen(),
+  ),
   GoRoute(
     path: '/call/outgoing',
     builder: (_, s) {
@@ -172,13 +182,14 @@ final _routes = [
   GoRoute(
     path: '/event/:id',
     pageBuilder: (_, s) => _slide(
-        s,
-        EventDetailScreen(
-          id: s.pathParameters['id']!,
-          inviteCode: s.uri.queryParameters['invite'],
-        )),
+      s,
+      EventDetailScreen(
+        id: s.pathParameters['id']!,
+        inviteCode: s.uri.queryParameters['invite'],
+      ),
+    ),
   ),
-  
+
   GoRoute(
     path: '/event/:id/participants',
     builder: (_, s) =>
@@ -214,7 +225,8 @@ final _routes = [
       s,
       EventTicketsScreen(
         eventId: s.pathParameters['eventId']!,
-        eventTitle: (s.extra as Map<String, dynamic>?)?['title'] as String? ?? '',
+        eventTitle:
+            (s.extra as Map<String, dynamic>?)?['title'] as String? ?? '',
       ),
     ),
   ),
@@ -279,11 +291,6 @@ final _routes = [
   ),
 
   GoRoute(
-    path: '/event/:id/participate',
-    builder: (_, s) => OrderCartScreen(event: s.extra as EventModel),
-  ),
-
-  GoRoute(
     path: '/event/:id/invite',
     builder: (_, s) {
       final extra = s.extra as Map<String, dynamic>?;
@@ -303,6 +310,37 @@ final _routes = [
         eventTitle: extra?['title'] as String? ?? '',
       );
     },
+  ),
+
+  GoRoute(
+    path: '/event/:id/transfer-requests',
+    builder: (_, s) {
+      final extra = s.extra as Map<String, dynamic>?;
+      return TransferRequestsScreen(
+        eventId: s.pathParameters['id']!,
+        eventTitle: extra?['title'] as String? ?? '',
+      );
+    },
+  ),
+
+  // ── Marketplace de revente (paiement hors app) ────────────────────────────
+  GoRoute(
+    path: '/resale',
+    pageBuilder: (_, s) {
+      final extra = s.extra as Map<String, dynamic>?;
+      return _slide(
+        s,
+        MarketplaceScreen(
+          eventId: extra?['eventId'] as String? ?? s.uri.queryParameters['event'],
+          eventTitle: extra?['title'] as String?,
+        ),
+      );
+    },
+  ),
+  GoRoute(
+    path: '/resale/:id',
+    pageBuilder: (_, s) =>
+        _slide(s, ResaleListingScreen(listingId: s.pathParameters['id']!)),
   ),
 
   GoRoute(
@@ -359,10 +397,7 @@ final _routes = [
     path: '/settings',
     pageBuilder: (_, s) => _slide(s, const SettingsScreen()),
   ),
-  GoRoute(
-    path: '/help',
-    pageBuilder: (_, s) => _slide(s, const HelpScreen()),
-  ),
+  GoRoute(path: '/help', pageBuilder: (_, s) => _slide(s, const HelpScreen())),
   GoRoute(
     path: '/calls/background',
     pageBuilder: (_, s) => _slide(s, const CallBackgroundScreen()),

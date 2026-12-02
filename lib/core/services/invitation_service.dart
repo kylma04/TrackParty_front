@@ -85,11 +85,12 @@ class InvitationService {
   Future<BulkInviteResult> bulkInviteToEvent({
     required String eventId,
     required List<String> userIds,
+    int? guestsAllowed, // null = défaut de l'événement
   }) =>
       _call(() async {
         final res = await _dio.post(
           'events/$eventId/invite/',
-          data: {'user_ids': userIds},
+          data: {'user_ids': userIds, 'guests_allowed': ?guestsAllowed},
         );
         final d = res.data as Map<String, dynamic>;
         return BulkInviteResult(

@@ -1,0 +1,6 @@
+# Copier en android/key.properties (git-ignoré) et remplir.
+# storeFile = chemin ABSOLU du keystore (garder le .jks HORS du dépôt).
+storePassword=MOT_DE_PASSE_DU_KEYSTORE
+keyPassword=MOT_DE_PASSE_DE_LA_CLE
+keyAlias=trackparty
+storeFile=/home/kylma/trackparty-release.jks

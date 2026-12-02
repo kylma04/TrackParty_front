@@ -17,12 +17,20 @@
 				<string>trackparty</string>
 			</array>
 		</dict>
+		<!-- Google Sign-In iOS : reversed client ID (injecté via ios/Flutter/Secrets.xcconfig) -->
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(GOOGLE_IOS_REVERSED_CLIENT_ID)</string>
+			</array>
+		</dict>
 	</array>
-	<!-- Universal Links: https://trackparty.ci/event/{id} (requires hosted .well-known/apple-app-site-association) -->
-	<key>com.apple.developer.associated-domains</key>
-	<array>
-		<string>applinks:trackparty.ci</string>
-	</array>
+	<!-- Liens profonds gérés uniquement par app_links (cf AndroidManifest) : sinon
+	     Flutter passe l'URL brute trackparty://… à GoRouter → page introuvable. -->
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -66,10 +74,36 @@
 			</array>
 		</dict>
 	</dict>
+	<!-- Clés injectées via ios/Flutter/Secrets.xcconfig (généré par scripts/ios_secrets.sh) -->
+	<key>GMSApiKey</key>
+	<string>$(GOOGLE_MAPS_API_KEY)</string>
+	<key>GIDClientID</key>
+	<string>$(GOOGLE_IOS_CLIENT_ID)</string>
+	<key>GIDServerClientID</key>
+	<string>$(GOOGLE_WEB_CLIENT_ID)</string>
+	<!-- Descriptions d'usage (obligatoires, sinon crash / refus App Store) -->
 	<key>NSMicrophoneUsageDescription</key>
-	<string>TrackParty a besoin du microphone pour les notes vocales et les appels.</string>
+	<string>TrackParty utilise le microphone pour les notes vocales et les appels audio/vidéo.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>TrackParty a besoin de la caméra pour les appels vidéo.</string>
+	<string>TrackParty utilise la caméra pour les appels vidéo, le scan des billets (QR code) et vos photos.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>TrackParty utilise votre position pour afficher les événements autour de vous sur la carte.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>TrackParty accède à vos photos pour choisir une image de profil ou de couverture d'événement.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>TrackParty enregistre dans vos photos les images et billets que vous choisissez de sauvegarder.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>TrackParty utilise Face ID pour sécuriser l'accès à votre compte.</string>
+	<!-- Notifications push, appels en arrière-plan (VoIP/PushKit ajouté plus tard, cf apple.md §5) -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>fetch</string>
+		<string>remote-notification</string>
+	</array>
+	<!-- Uniquement HTTPS/TLS standard -> exemption export (évite la question à chaque build TestFlight) -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

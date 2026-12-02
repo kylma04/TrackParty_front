@@ -296,9 +296,10 @@ class EventService {
     }
   }
 
-  Future<void> requestPrivateJoin(String eventId) async {
+  /// [guests] : accompagnants demandés (l'organisateur accorde tout ou partie).
+  Future<void> requestPrivateJoin(String eventId, {int guests = 0}) async {
     try {
-      await _dio.post('events/$eventId/join-request/');
+      await _dio.post('events/$eventId/join-request/', data: {'guests': guests});
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }
@@ -320,11 +321,12 @@ class EventService {
     String eventId,
     String requestId, {
     required bool accept,
+    int? guestsAllowed,
   }) async {
     try {
       await _dio.patch(
         'events/$eventId/join-requests/$requestId/respond/',
-        data: {'accept': accept},
+        data: {'accept': accept, 'guests_allowed': ?guestsAllowed},
       );
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);

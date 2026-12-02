@@ -27,11 +27,7 @@ class LocationPickerScreen extends StatefulWidget {
   final double? initialLat;
   final double? initialLng;
 
-  const LocationPickerScreen({
-    super.key,
-    this.initialLat,
-    this.initialLng,
-  });
+  const LocationPickerScreen({super.key, this.initialLat, this.initialLng});
 
   @override
   State<LocationPickerScreen> createState() => _LocationPickerScreenState();
@@ -61,7 +57,9 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
     if (perm == LocationPermission.denied) {
       perm = await Geolocator.requestPermission();
     }
-    if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return;
+    if (perm == LocationPermission.denied ||
+        perm == LocationPermission.deniedForever)
+      return;
 
     final pos = await Geolocator.getCurrentPosition(
       desiredAccuracy: LocationAccuracy.high,
@@ -142,20 +140,28 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                     child: GestureDetector(
                       onTap: () => Navigator.pop(context),
                       child: Container(
-                        width: 44, height: 44,
+                        width: 44,
+                        height: 44,
                         decoration: BoxDecoration(
                           color: context.tpCard,
                           borderRadius: BorderRadius.circular(Radii.md),
                           boxShadow: Shadows.sm,
                         ),
-                        child: Icon(PhosphorIcons.x(), color: context.tpInk, size: 18),
+                        child: Icon(
+                          PhosphorIcons.x(),
+                          color: context.tpInk,
+                          size: 18,
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
                       decoration: BoxDecoration(
                         color: context.tpCard,
                         borderRadius: BorderRadius.circular(Radii.md),
@@ -163,7 +169,11 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                       ),
                       child: Text(
                         'Déplace la carte, puis confirme',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.tpInk),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: context.tpInk,
+                        ),
                       ),
                     ),
                   ),
@@ -174,7 +184,9 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
 
           // ── Panneau bas ──────────────────────────────────────────────────────
           Positioned(
-            bottom: 0, left: 0, right: 0,
+            bottom: 0,
+            left: 0,
+            right: 0,
             child: SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(Sp.md),
@@ -183,7 +195,10 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                   children: [
                     // Coordonnées en temps réel
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: context.tpCard,
                         borderRadius: BorderRadius.circular(Radii.md),
@@ -192,13 +207,19 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(PhosphorIcons.mapPin(), color: kPrimary, size: 15),
+                          Icon(
+                            PhosphorIcons.mapPin(),
+                            color: kPrimary,
+                            size: 15,
+                          ),
                           const SizedBox(width: 6),
                           Text(
                             '${_center.latitude.toStringAsFixed(5)},  ${_center.longitude.toStringAsFixed(5)}',
                             style: TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.w700,
-                              color: context.tpInk, fontFamily: 'monospace',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: context.tpInk,
+                              fontFamily: 'monospace',
                             ),
                           ),
                         ],
@@ -214,12 +235,19 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                           child: GestureDetector(
                             onTap: _goToMyLocation,
                             child: Container(
-                              width: 52, height: 52,
+                              width: 52,
+                              height: 52,
                               decoration: BoxDecoration(
                                 color: kPrimary,
-                                borderRadius: BorderRadius.circular(Radii.button),
+                                borderRadius: BorderRadius.circular(
+                                  Radii.button,
+                                ),
                               ),
-                              child: Icon(PhosphorIcons.crosshair(), color: Colors.white, size: 22),
+                              child: Icon(
+                                PhosphorIcons.crosshair(),
+                                color: Colors.white,
+                                size: 22,
+                              ),
                             ),
                           ),
                         ),
@@ -229,7 +257,10 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                             label: 'Confirmer cette position',
                             onPressed: () => Navigator.pop(
                               context,
-                              LocationPickerResult(lat: _center.latitude, lng: _center.longitude),
+                              LocationPickerResult(
+                                lat: _center.latitude,
+                                lng: _center.longitude,
+                              ),
                             ),
                           ),
                         ),

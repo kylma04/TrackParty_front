@@ -296,6 +296,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                   async: nearbyAsync,
                   maxItems: 3,
                   includeHot: true,
+                  extraHot: trendingAsync.valueOrNull?.items ?? const [],
                   showExploreCard: true,
                   emptyLabel: 'Aucun événement pour le moment',
                   onRetry: () =>
@@ -655,6 +656,8 @@ class _HorizontalEvents extends StatelessWidget {
   final int maxItems;
   // true : les événements mis en avant (Hot) s'ajoutent en tête, avant les `maxItems` autres.
   final bool includeHot;
+  // Événements Hot supplémentaires (hors rayon de proximité) issus du feed global.
+  final List<EventModel> extraHot;
   // true : ajoute en fin de liste la carte « Explorer tout ».
   final bool showExploreCard;
   final String emptyLabel;
@@ -663,6 +666,7 @@ class _HorizontalEvents extends StatelessWidget {
     required this.async,
     required this.maxItems,
     this.includeHot = false,
+    this.extraHot = const [],
     this.showExploreCard = false,
     required this.emptyLabel,
     required this.onRetry,
@@ -678,8 +682,13 @@ class _HorizontalEvents extends StatelessWidget {
         data: (page) {
           // Hot (mis en avant) en tête, puis `maxItems` événements classiques.
           // Sans includeHot, les Hot sont exclus (déjà présents dans « Près de toi & Hot »).
+          // Un événement Hot s'affiche même hors du rayon de proximité (extraHot).
+          final seenHot = <String>{};
           final hot = includeHot
-              ? page.items.where((e) => e.isSponsored).toList()
+              ? [
+                  ...page.items,
+                  ...extraHot,
+                ].where((e) => e.isSponsored && seenHot.add(e.id)).toList()
               : const <EventModel>[];
           final items = [
             ...hot,
