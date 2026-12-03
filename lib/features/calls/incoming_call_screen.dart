@@ -92,123 +92,131 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
       canPop: false,
       child: Scaffold(
         backgroundColor: kCallBg,
-        body: SafeArea(
-          child: Column(
-            children: [
-              const Spacer(flex: 2),
+        // SizedBox.expand : le body du Scaffold reçoit des contraintes LÂCHES ;
+        // sans ça, la Column prend la largeur de son enfant le plus large. Les
+        // boutons Refuser/Accepter (Row pleine largeur) masquaient le souci,
+        // mais en « Connexion… » tout se recalait à gauche.
+        body: SizedBox.expand(
+          child: SafeArea(
+            child: Column(
+              children: [
+                const Spacer(flex: 2),
 
-              // Badge type d'appel
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(Radii.card),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isVideo
-                          ? PhosphorIcons.videoCameraSlash()
-                          : PhosphorIcons.phone(),
-                      color: Colors.white54,
-                      size: 14,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      [
-                        isVideo ? 'Appel vidéo entrant' : 'Appel audio entrant',
-                        if (s.isGroup) 'de groupe',
-                      ].join(' '),
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 40),
-
-              // Avatar avec animation pulse
-              _PulsingAvatar(name: name, avatarUrl: s.remoteUserAvatarUrl),
-
-              const SizedBox(height: 28),
-
-              Text(
-                name,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 30,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.8,
-                ),
-              ),
-
-              const Spacer(flex: 3),
-
-              // Pendant la connexion : indicateur « Connexion… » + raccrocher.
-              // Sinon : boutons refuser / accepter.
-              if (connecting)
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(
-                      width: 26,
-                      height: 26,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: Colors.white70,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Connexion…',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 28),
-                    _CallBtn(
-                      icon: PhosphorIcons.phoneSlash(),
-                      label: 'Raccrocher',
-                      color: kCallDecline,
-                      onTap: _cancel,
-                    ),
-                  ],
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 56),
+                // Badge type d'appel
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(Radii.card),
+                  ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      _CallBtn(
-                        icon: PhosphorIcons.phoneSlash(),
-                        label: 'Refuser',
-                        color: kCallDecline,
-                        onTap: _reject,
-                      ),
-                      _CallBtn(
-                        icon: isVideo
-                            ? PhosphorIcons.videoCamera()
+                      Icon(
+                        isVideo
+                            ? PhosphorIcons.videoCameraSlash()
                             : PhosphorIcons.phone(),
-                        label: 'Accepter',
-                        color: kCallAccept,
-                        onTap: _accept,
+                        color: Colors.white54,
+                        size: 14,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        [
+                          isVideo
+                              ? 'Appel vidéo entrant'
+                              : 'Appel audio entrant',
+                          if (s.isGroup) 'de groupe',
+                        ].join(' '),
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 13,
+                        ),
                       ),
                     ],
                   ),
                 ),
 
-              const SizedBox(height: 56),
-            ],
+                const SizedBox(height: 40),
+
+                // Avatar avec animation pulse
+                _PulsingAvatar(name: name, avatarUrl: s.remoteUserAvatarUrl),
+
+                const SizedBox(height: 28),
+
+                Text(
+                  name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 30,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.8,
+                  ),
+                ),
+
+                const Spacer(flex: 3),
+
+                // Pendant la connexion : indicateur « Connexion… » + raccrocher.
+                // Sinon : boutons refuser / accepter.
+                if (connecting)
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                        width: 26,
+                        height: 26,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white70,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Connexion…',
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+                      _CallBtn(
+                        icon: PhosphorIcons.phoneSlash(),
+                        label: 'Raccrocher',
+                        color: kCallDecline,
+                        onTap: _cancel,
+                      ),
+                    ],
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 56),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        _CallBtn(
+                          icon: PhosphorIcons.phoneSlash(),
+                          label: 'Refuser',
+                          color: kCallDecline,
+                          onTap: _reject,
+                        ),
+                        _CallBtn(
+                          icon: isVideo
+                              ? PhosphorIcons.videoCamera()
+                              : PhosphorIcons.phone(),
+                          label: 'Accepter',
+                          color: kCallAccept,
+                          onTap: _accept,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                const SizedBox(height: 56),
+              ],
+            ),
           ),
         ),
       ),

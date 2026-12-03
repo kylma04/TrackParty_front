@@ -7,6 +7,12 @@ abstract final class Env {
     'WS_BASE_URL',
     defaultValue: 'ws://10.0.2.2:8000/ws',
   );
+  /// Site web public (pages d'événement partageables). Sur Vercel tant que le
+  /// nom de domaine définitif n'est pas acheté — à changer dans dart_defines.
+  static const webBaseUrl = String.fromEnvironment(
+    'WEB_BASE_URL',
+    defaultValue: 'https://trackparty.vercel.app',
+  );
   static const googleWebClientId  = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
   static const googleMapsApiKey   = String.fromEnvironment('GOOGLE_MAPS_API_KEY');
 

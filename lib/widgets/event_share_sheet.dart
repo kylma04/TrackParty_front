@@ -12,6 +12,7 @@ import '../core/services/chat_service.dart';
 import '../core/services/invitation_service.dart';
 import '../theme/colors.dart';
 import '../theme/gradients.dart';
+import '../core/config/env.dart';
 import '../theme/haptics.dart';
 import '../theme/spacing.dart';
 import '../theme/theme_ext.dart';
@@ -20,7 +21,7 @@ import 'tp_toast.dart';
 
 // ── URL helpers ───────────────────────────────────────────────────────────────
 
-String eventWebLink(String eventId) => 'https://trackparty.ci/event/$eventId';
+String eventWebLink(String eventId) => '${Env.webBaseUrl}/event/$eventId';
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 

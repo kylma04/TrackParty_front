@@ -1,3 +1,4 @@
+import 'friends_going.dart';
 import 'user_model.dart';
 
 class ContributionItemModel {
@@ -174,6 +175,8 @@ class EventModel {
   // Event privé : accompagnants par invité (réglage orga), accordés à moi, quota consommé.
   final int privateGuestsPerPerson;
   final int myGuestAllowance;
+  /// « 3 amis y vont » (détail uniquement ; vide dans les listes).
+  final FriendsGoing friendsGoing;
   final int? myTicketQuotaUsed;
   final int myTicketsCount;
   final int resaleListingsCount;
@@ -234,6 +237,7 @@ class EventModel {
     this.maxTicketsPerUserPerEvent = 5,
     this.privateGuestsPerPerson = 0,
     this.myGuestAllowance = 0,
+    this.friendsGoing = FriendsGoing.empty,
     this.myTicketQuotaUsed,
     this.myTicketsCount = 0,
     this.resaleListingsCount = 0,
@@ -289,6 +293,7 @@ class EventModel {
         maxTicketsPerUserPerEvent: (j['max_tickets_per_user_per_event'] as num?)?.toInt(),
         privateGuestsPerPerson: (j['private_guests_per_person'] as num?)?.toInt() ?? 0,
         myGuestAllowance: (j['my_guest_allowance'] as num?)?.toInt() ?? 0,
+        friendsGoing: FriendsGoing.fromJson(j['friends_going'] as Map<String, dynamic>?),
         myTicketQuotaUsed: (j['my_ticket_quota_used'] as num?)?.toInt(),
         myTicketsCount: (j['my_tickets_count'] as num?)?.toInt() ?? 0,
         resaleListingsCount: (j['resale_listings_count'] as num?)?.toInt() ?? 0,
@@ -420,6 +425,7 @@ class EventModel {
         maxTicketsPerUserPerEvent: maxTicketsPerUserPerEvent,
         privateGuestsPerPerson: privateGuestsPerPerson,
         myGuestAllowance: myGuestAllowance,
+        friendsGoing: friendsGoing,
         myTicketQuotaUsed: myTicketQuotaUsed,
         myTicketsCount: myTicketsCount,
         resaleListingsCount: resaleListingsCount,

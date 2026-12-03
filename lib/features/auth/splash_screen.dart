@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/providers/auth_provider.dart';
+import '../../core/services/call_service.dart';
 import '../../theme/colors.dart';
 import '../../widgets/tp_logo.dart';
 
@@ -23,11 +24,19 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
-    _scale = Tween(begin: 0.75, end: 1.0)
-        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutQuart));
-    _fade = Tween(begin: 0.0, end: 1.0)
-        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeIn));
+    CallService().stateNotifier.addListener(_onCallState);
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    );
+    _scale = Tween(
+      begin: 0.75,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutQuart));
+    _fade = Tween(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeIn));
     _ctrl.forward().then((_) {
       Future.delayed(const Duration(milliseconds: 800), () {
         if (mounted) setState(() => _animDone = true);
@@ -36,8 +45,17 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     });
   }
 
+  /// Appel décroché depuis l'écran natif au démarrage à froid : l'écran
+  /// d'appel s'empile sur le splash, qui ne navigue donc pas (il n'est plus la
+  /// route courante). À la fin de l'appel, on reprend la navigation normale.
+  void _onCallState() {
+    if (CallService().state.status != CallStatus.idle) return;
+    Future.delayed(const Duration(milliseconds: 400), _tryNavigate);
+  }
+
   @override
   void dispose() {
+    CallService().stateNotifier.removeListener(_onCallState);
     _ctrl.dispose();
     super.dispose();
   }
@@ -46,7 +64,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     if (!mounted || !_animDone) return;
     if (ModalRoute.of(context)?.isCurrent != true) return;
     final authValue = ref.read(authNotifierProvider);
-    if (authValue.isLoading) return; // wait for auth to resolve (listener will retry)
+    if (authValue.isLoading)
+      return; // wait for auth to resolve (listener will retry)
 
     if (authValue.valueOrNull is AuthAuthenticated) {
       context.go('/feed');

@@ -42,6 +42,10 @@ class UserModel {
   final bool isVerified;
   final String? identityVerificationStatus;
   final bool allowPromoterInvites;
+  /// Consentement (opt-in) : mes contacts voient les événements où je vais.
+  final bool shareAttendanceWithContacts;
+  /// Date du dernier choix ; null = jamais demandé (l'app propose une fois).
+  final DateTime? attendanceSharingDecidedAt;
   final PromoterProfileModel? promoterProfile;
   final DateTime createdAt;
 
@@ -59,6 +63,8 @@ class UserModel {
     required this.isVerified,
     this.identityVerificationStatus,
     this.allowPromoterInvites = true,
+    this.shareAttendanceWithContacts = false,
+    this.attendanceSharingDecidedAt,
     this.promoterProfile,
     required this.createdAt,
   });
@@ -82,6 +88,11 @@ class UserModel {
         isVerified: j['is_verified'] as bool,
         identityVerificationStatus: j['identity_verification_status'] as String?,
         allowPromoterInvites: j['allow_promoter_invites'] as bool? ?? true,
+        shareAttendanceWithContacts:
+            j['share_attendance_with_contacts'] as bool? ?? false,
+        attendanceSharingDecidedAt: j['attendance_sharing_decided_at'] != null
+            ? DateTime.tryParse(j['attendance_sharing_decided_at'] as String)
+            : null,
         promoterProfile: j['promoter_profile'] != null
             ? PromoterProfileModel.fromJson(j['promoter_profile'] as Map<String, dynamic>)
             : null,
@@ -100,6 +111,7 @@ class UserModel {
     bool? isVerified,
     String? identityVerificationStatus,
     bool? allowPromoterInvites,
+    bool? shareAttendanceWithContacts,
   }) =>
       UserModel(
         id: id,
@@ -115,6 +127,9 @@ class UserModel {
         isVerified: isVerified ?? this.isVerified,
         identityVerificationStatus: identityVerificationStatus ?? this.identityVerificationStatus,
         allowPromoterInvites: allowPromoterInvites ?? this.allowPromoterInvites,
+        shareAttendanceWithContacts:
+            shareAttendanceWithContacts ?? this.shareAttendanceWithContacts,
+        attendanceSharingDecidedAt: attendanceSharingDecidedAt,
         promoterProfile: promoterProfile,
         createdAt: createdAt,
       );

@@ -1802,7 +1802,11 @@ class _MessageBubble extends ConsumerWidget {
     } else if (message.isEventInvite) {
       content = message.invitationId != null
           ? _InvitationDmBubble(message: message, roomId: roomId, isMe: isMe)
-          : _EventInviteContent(eventId: message.eventInviteId, isMe: isMe);
+          : _EventInviteContent(
+              eventId: message.eventInviteId,
+              data: message.eventInviteData,
+              isMe: isMe,
+            );
     } else {
       content = _TextContent(text: message.content, isMe: isMe);
     }
@@ -1908,11 +1912,12 @@ class _TextContent extends StatefulWidget {
 }
 
 class _TextContentState extends State<_TextContent> {
-  // Détecte trackparty://event/{id} ET https://trackparty.ci/event/{id}
+  // Détecte trackparty://event/{id} ET https://<site>/event/{id} (Vercel actuel
+  // ou futur trackparty.ci)
   // collés en texte libre dans le chat (les invitations structurées ont déjà
   // leur propre navigation ailleurs — ceci ne couvre que le texte brut).
   static final _eventLinkRegex = RegExp(
-    r'(https?:\/\/trackparty\.ci\/event\/[a-zA-Z0-9\-]+|trackparty:\/\/event\/[a-zA-Z0-9\-]+)',
+    r'(https?:\/\/(?:trackparty\.ci|trackparty\.vercel\.app)\/event\/[a-zA-Z0-9\-]+|trackparty:\/\/event\/[a-zA-Z0-9\-]+)',
   );
 
   final List<TapGestureRecognizer> _recognizers = [];
@@ -2442,97 +2447,204 @@ class _VoiceWaveform extends StatelessWidget {
   }
 }
 
-// ── Contenu invitation événement (simple lien) ────────────────────────────────
+// ── Événement partagé : aperçu (image, nom, date, lieu) + « Voir l'événement » ─
 
 class _EventInviteContent extends StatelessWidget {
   final String? eventId;
+  final EventInviteData? data;
   final bool isMe;
 
-  const _EventInviteContent({required this.eventId, required this.isMe});
+  const _EventInviteContent({
+    required this.eventId,
+    required this.data,
+    required this.isMe,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: MediaQuery.of(context).size.width * 0.72,
-      decoration: BoxDecoration(
-        color: context.tpCard,
-        borderRadius: bubbleBorderRadius(isMe),
-        boxShadow: Shadows.sm,
-        border: Border.all(color: kPrimary.withValues(alpha: 0.2)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [kPrimary.withValues(alpha: 0.12), kAccent.withValues(alpha: 0.08)],
-              ),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.card)),
-            ),
-            child: Row(
-              children: [
-                Icon(PhosphorIcons.ticket(PhosphorIconsStyle.fill),
-                    size: 18, color: kPrimary),
-                const SizedBox(width: 8),
-                Text('Invitation à un événement',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: kPrimary)),
-              ],
-            ),
+    final width = MediaQuery.of(context).size.width * 0.72;
+    final d = data;
+    final id = eventId ?? d?.id;
+
+    // Événement supprimé (plus d'id ni de données).
+    if (id == null) {
+      return Container(
+        width: width,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          color: context.tpCard,
+          borderRadius: bubbleBorderRadius(isMe),
+          border: Border.all(color: context.tpHair),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(PhosphorIcons.warningCircle(), color: context.tpInkMute, size: 16),
+            const SizedBox(width: 6),
+            Text('Événement supprimé',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.tpInkMute)),
+          ],
+        ),
+      );
+    }
+
+    void open() => context.push('/event/$id');
+    final cover = d?.coverImageUrl;
+    final date = d != null
+        ? DateFormat("EEE d MMM · HH'h'mm", 'fr_FR').format(d.startAt.toLocal())
+        : null;
+    final place = d == null
+        ? null
+        : [d.quartier, d.addressLabel].firstWhere((x) => x.trim().isNotEmpty, orElse: () => '');
+    final emoji = d?.categoryEmoji ?? _categoryEmoji(d?.category);
+
+    return Semantics(
+      button: true,
+      label: "Événement partagé${d != null ? ' : ${d.title}' : ''}. Voir l'événement",
+      child: GestureDetector(
+        onTap: open,
+        child: Container(
+          width: width,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: context.tpCard,
+            borderRadius: bubbleBorderRadius(isMe),
+            boxShadow: Shadows.sm,
+            border: Border.all(color: kPrimary.withValues(alpha: 0.2)),
           ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: eventId != null
-                ? Semantics(
-                    button: true,
-                    label: 'Voir l\'événement',
-                    child: GestureDetector(
-                      onTap: () => context.push('/event/$eventId'),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          gradient: trackpartyGradient,
-                          borderRadius: BorderRadius.circular(Radii.md),
-                          boxShadow: Shadows.brand,
-                        ),
-                        child: Center(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(PhosphorIcons.arrowRight(), color: Colors.white, size: 16),
-                              const SizedBox(width: 6),
-                              const Text('Voir l\'événement',
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
-                            ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Image de couverture (repli : dégradé + emoji de catégorie)
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (cover != null && cover.isNotEmpty)
+                      CachedNetworkImage(
+                        imageUrl: cover,
+                        fit: BoxFit.cover,
+                        placeholder: (_, _) => Container(color: context.tpBg),
+                        errorWidget: (_, _, _) => _CoverFallback(emoji: emoji),
+                      )
+                    else
+                      _CoverFallback(emoji: emoji),
+                    if (d != null)
+                      Positioned(
+                        left: 10,
+                        top: 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(Radii.xs),
+                          ),
+                          child: Text(
+                            EventInviteData.categoryLabel(d.category),
+                            style: const TextStyle(
+                              fontSize: 10, fontWeight: FontWeight.w900,
+                              color: Colors.white, letterSpacing: 0.6,
+                            ),
                           ),
                         ),
                       ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      d?.title ?? 'Événement partagé',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w900,
+                        color: context.tpInk, height: 1.25,
+                      ),
                     ),
-                  )
-                : Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: context.tpBg,
-                      borderRadius: BorderRadius.circular(Radii.md),
-                      border: Border.all(color: context.tpHair),
+                    if (date != null) ...[
+                      const SizedBox(height: 6),
+                      _InfoLine(icon: PhosphorIcons.calendarBlank(), text: date),
+                    ],
+                    if (place != null && place.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      _InfoLine(icon: PhosphorIcons.mapPin(), text: place),
+                    ],
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        gradient: trackpartyGradient,
+                        borderRadius: BorderRadius.circular(Radii.md),
+                        boxShadow: Shadows.brand,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text("Voir l'événement",
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
+                          const SizedBox(width: 6),
+                          Icon(PhosphorIcons.arrowRight(), color: Colors.white, size: 16),
+                        ],
+                      ),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(PhosphorIcons.warningCircle(), color: context.tpInkMute, size: 16),
-                        const SizedBox(width: 6),
-                        Text('Événement supprimé',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.tpInkMute)),
-                      ],
-                    ),
-                  ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
+
+  static String _categoryEmoji(String? cat) => const {
+        'soiree': '🎉',
+        'musique': '🎵',
+        'cuisine': '🍽️',
+        'sport': '⚽',
+        'art': '🎨',
+        'plage': '🏖️',
+      }[cat] ??
+      '🎟️';
+}
+
+class _CoverFallback extends StatelessWidget {
+  final String emoji;
+  const _CoverFallback({required this.emoji});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: const BoxDecoration(gradient: trackpartyGradient),
+        alignment: Alignment.center,
+        child: Text(emoji, style: const TextStyle(fontSize: 40)),
+      );
+}
+
+class _InfoLine extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _InfoLine({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          Icon(icon, size: 14, color: context.tpInkMute),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.tpInkMute),
+            ),
+          ),
+        ],
+      );
 }
 
 // ── Carte d'invitation dans un DM (Accept / Refuser) ─────────────────────────

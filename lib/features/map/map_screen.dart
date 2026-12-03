@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -24,6 +25,10 @@ import '../../theme/spacing.dart';
 import '../../theme/theme_ext.dart';
 import '../../widgets/tp_badge.dart';
 import '../../widgets/tp_icons.dart';
+import '../../widgets/attendance_sharing_sheet.dart';
+import 'map_style.dart';
+import '../../core/models/friends_going.dart';
+import '../../widgets/friends_going_row.dart';
 
 // ── Décodage de l'encoded polyline Google ─────────────────────────────────────
 
@@ -113,6 +118,17 @@ String _fmtDateShort(DateTime dt) {
   return '${DateFormat('EEE d MMM', 'fr_FR').format(dt)} · $hhmm';
 }
 
+/// Couleur des repères « en ce moment » (halo + étiquette LIVE).
+const Color _kLive = Color(0xFFFF3B5C);
+
+/// Événement en cours : commencé et pas encore terminé (fin inconnue →
+/// on considère 6 h de durée).
+bool _isLive(EventModel e, [DateTime? now]) {
+  final t = now ?? DateTime.now();
+  final end = e.endAt ?? e.startAt.add(const Duration(hours: 6));
+  return !t.isBefore(e.startAt) && t.isBefore(end);
+}
+
 double _kmBetween(double lat1, double lng1, double lat2, double lng2) {
   const r = 6371.0;
   final dLat = (lat2 - lat1) * pi / 180;
@@ -156,6 +172,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   LatLng?                           _userPos;
   BitmapDescriptor?                 _positionIcon;
   Map<String, BitmapDescriptor>     _markerIcons = {};
+  // Ancre verticale (pointe du marqueur) par icône — varie pour les « LIVE ».
+  Map<String, double>               _markerAnchors = {};
+
+  // Pulsation des repères « en ce moment » (alterne 2 images de halo).
+  Timer? _pulseTimer;
+  bool   _pulse = false;
+
+  // Carrousel d'événements en bas, synchronisé avec la carte.
+  final PageController _pageCtrl = PageController(viewportFraction: 0.88);
+  bool _carouselHidden = false;     // masqué par un tap sur le fond de carte
+  bool _pageFromMarker = false;     // défilement déclenché par un tap marqueur
+  // « 3 amis y vont » par événement (seulement les contacts consentants).
+  Map<String, FriendsGoing> _friendsGoing = {};
 
   // Zoom courant de la carte (sert à écarter les marqueurs superposés)
   double _zoom = 13.5;
@@ -212,11 +241,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         _fetchRoute();
       }
     });
-    if (!_itineraryMode) _loadEvents();
+    if (!_itineraryMode) {
+      _loadEvents();
+      // Consentement « mes contacts voient mes participations » : proposé
+      // une seule fois, une fois la carte affichée.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future.delayed(const Duration(milliseconds: 1500), () {
+          if (mounted) AttendanceSharingSheet.maybeAsk(context, ref);
+        });
+      });
+    }
   }
 
   @override
   void dispose() {
+    _pulseTimer?.cancel();
+    _pageCtrl.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -426,14 +466,26 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           _loading = false;
         });
         _generateMarkersForEvents(withCoords);
+        _loadFriendsGoing(withCoords);
       }
     } catch (e) {
       if (mounted) setState(() { _loading = false; _error = e.toString(); });
     }
   }
 
+  /// Non bloquant : en cas d'échec, les cartes affichent juste le nombre
+  /// de participants.
+  Future<void> _loadFriendsGoing(List<EventModel> events) async {
+    try {
+      final data = await ref
+          .read(eventServiceProvider)
+          .getFriendsGoing(events.map((e) => e.id).toList());
+      if (mounted) setState(() => _friendsGoing = data);
+    } catch (_) {}
+  }
+
   void _setFilter(int index) {
-    setState(() { _filterIndex = index; _selectedId = null; });
+    setState(() { _filterIndex = index; _selectedId = null; _carouselHidden = false; });
     _loadEvents();
   }
 
@@ -442,6 +494,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _category    = category;
       _customLabel = customLabel;
       _selectedId  = null;
+      _carouselHidden = false;
     });
     _loadEvents();
   }
@@ -498,36 +551,61 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   Future<void> _generateMarkersForEvents(List<EventModel> events) async {
     final icons = <String, BitmapDescriptor>{};
+    final anchors = <String, double>{};
+    var anyLive = false;
     for (final e in events) {
       final cat = _catFor(e.category);
       final customEmoji = e.category == 'autre' &&
               hasCustomUserEmoji(e.customCategoryEmoji)
           ? e.customCategoryEmoji
           : null;
-      icons['${e.id}_n'] = await _buildEventMarker(
-        e.category,
-        cat.color,
-        selected: false,
-        isLocked: e.isLocked,
-        customEmoji: customEmoji,
-      );
-      icons['${e.id}_s'] = await _buildEventMarker(
-        e.category,
-        cat.color,
-        selected: true,
-        isLocked: e.isLocked,
-        customEmoji: customEmoji,
-      );
+      final live = _isLive(e);
+      anyLive |= live;
+      Future<void> add(String key, {required bool selected, bool pulse = false}) async {
+        final m = await _buildEventMarker(
+          e.category,
+          cat.color,
+          selected: selected,
+          isLocked: e.isLocked,
+          customEmoji: customEmoji,
+          live: live,
+          pulse: pulse,
+        );
+        icons[key] = m.icon;
+        anchors[key] = m.anchorY;
+      }
+      if (live) {
+        await add('${e.id}_n0', selected: false);
+        await add('${e.id}_n1', selected: false, pulse: true);
+      } else {
+        await add('${e.id}_n', selected: false);
+      }
+      await add('${e.id}_s', selected: true);
     }
-    if (mounted) setState(() => _markerIcons = icons);
+    if (!mounted) return;
+    setState(() {
+      _markerIcons = icons;
+      _markerAnchors = anchors;
+    });
+    _pulseTimer?.cancel();
+    if (anyLive) {
+      _pulseTimer = Timer.periodic(const Duration(milliseconds: 900), (_) {
+        if (mounted && !_listMode) setState(() => _pulse = !_pulse);
+      });
+    }
   }
 
-  Future<BitmapDescriptor> _buildEventMarker(
+  /// [live] : halo rouge + étiquette « LIVE » au-dessus (événement en cours) ;
+  /// [pulse] : variante au halo élargi (alternée par un timer → pulsation).
+  /// Renvoie aussi l'ancre verticale (pointe) car la hauteur varie.
+  Future<({BitmapDescriptor icon, double anchorY})> _buildEventMarker(
     String category,
     Color color, {
     required bool selected,
     bool isLocked = false,
     String? customEmoji,
+    bool live = false,
+    bool pulse = false,
   }) async {
     const ratio   = 3.0;
     final circle  = selected ? 56.0 : 40.0;
@@ -535,13 +613,26 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     const triW    = 16.0;
     const triH    = 12.0;
     const pad     = 12.0;
-    final totalW  = circle + pad * 2;
-    final totalH  = circle + triH + pad * 2;
-    final cx = totalW / 2, cy = pad + circle / 2;
+    final topExtra = live ? 18.0 : 0.0; // place pour l'étiquette LIVE
+    final totalW  = max(circle + pad * 2, 64.0);
+    final totalH  = circle + triH + pad * 2 + topExtra;
+    final cx = totalW / 2, cy = pad + topExtra + circle / 2;
 
     final recorder = ui.PictureRecorder();
     final canvas   = Canvas(recorder);
     canvas.scale(ratio);
+
+    if (live) {
+      // Halo « en ce moment » (2 tailles alternées = pulsation)
+      final haloR = circle / 2 + (pulse ? 11.0 : 6.0);
+      canvas.drawCircle(Offset(cx, cy), haloR,
+          Paint()..color = _kLive.withValues(alpha: pulse ? 0.18 : 0.32));
+      canvas.drawCircle(Offset(cx, cy), haloR,
+          Paint()
+            ..color = _kLive.withValues(alpha: pulse ? 0.35 : 0.6)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5);
+    }
 
     final fullShape = Path()
       ..addOval(Rect.fromCircle(center: Offset(cx, cy), radius: circle / 2))
@@ -607,10 +698,39 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
     }
 
+    if (live) {
+      // Étiquette « ● LIVE » au-dessus du rond
+      final pb = ui.ParagraphBuilder(ui.ParagraphStyle(
+        textAlign: TextAlign.center, fontSize: 9, maxLines: 1,
+        fontWeight: FontWeight.w900,
+      ))
+        ..pushStyle(ui.TextStyle(color: Colors.white, letterSpacing: 0.6))
+        ..addText('● LIVE');
+      final para = pb.build()..layout(const ui.ParagraphConstraints(width: 60));
+      const pillW = 44.0, pillH = 15.0;
+      final pillTop = max(1.0, cy - circle / 2 - pillH - 6);
+      final pill = RRect.fromRectAndRadius(
+        Rect.fromLTWH(cx - pillW / 2, pillTop, pillW, pillH),
+        const Radius.circular(8),
+      );
+      canvas.drawRRect(pill, Paint()..color = _kLive);
+      canvas.drawRRect(pill, Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2);
+      canvas.drawParagraph(
+        para,
+        Offset(cx - 30, pillTop + (pillH - para.height) / 2),
+      );
+    }
+
     final picture = recorder.endRecording();
     final img  = await picture.toImage((totalW * ratio).round(), (totalH * ratio).round());
     final data = await img.toByteData(format: ui.ImageByteFormat.png);
-    return BitmapDescriptor.bytes(data!.buffer.asUint8List(), imagePixelRatio: ratio);
+    return (
+      icon: BitmapDescriptor.bytes(data!.buffer.asUint8List(), imagePixelRatio: ratio),
+      anchorY: (cy + circle / 2 + triH) / totalH,
+    );
   }
 
   // ── Markers set ────────────────────────────────────────────────────────────
@@ -643,15 +763,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // Mode normal : on rassemble events + position, puis on écarte ceux qui
     // partagent (quasi) la même localisation pour qu'ils s'affichent côte à côte.
     final specs = <_MarkerSpec>[];
+    final now = DateTime.now();
     for (final e in _filteredEvents) {
       final sel = _selectedId == e.id;
+      final live = _isLive(e, now);
+      final key = sel
+          ? '${e.id}_s'
+          : live
+              ? '${e.id}_n${_pulse ? 1 : 0}'
+              : '${e.id}_n';
       specs.add(_MarkerSpec(
         id: e.id,
         base: LatLng(e.latitude!, e.longitude!),
-        icon: _markerIcons['${e.id}_${sel ? 's' : 'n'}'] ?? BitmapDescriptor.defaultMarker,
-        anchor: Offset(0.5, sel ? 0.87 : 0.84),
-        zIndex: sel ? 1 : 0,
-        onTap: () => setState(() => _selectedId = e.id),
+        icon: _markerIcons[key] ?? BitmapDescriptor.defaultMarker,
+        anchor: Offset(0.5, _markerAnchors[key] ?? (sel ? 0.87 : 0.84)),
+        zIndex: sel ? 3 : (live ? 2 : 0),
+        onTap: () => _onMarkerTap(e.id),
       ));
     }
     if (_userPos != null && _positionIcon != null) {
@@ -750,14 +877,55 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     };
   }
 
-  EventModel? get _selectedEvent =>
-      _selectedId == null ? null : _filteredEvents.where((e) => e.id == _selectedId).firstOrNull;
-
   String _distanceFor(EventModel e) {
     if (_userPos == null) return '? km';
     final km = _kmBetween(_userPos!.latitude, _userPos!.longitude, e.latitude!, e.longitude!);
     return _fmtDistance(km);
   }
+
+  // ── Carrousel synchronisé ──────────────────────────────────────────────────
+
+  /// Ordre du carrousel : en cours d'abord, puis par date de début (stable).
+  List<EventModel> get _carouselEvents {
+    final now = DateTime.now();
+    final list = List<EventModel>.from(_filteredEvents);
+    list.sort((a, b) {
+      final la = _isLive(a, now), lb = _isLive(b, now);
+      if (la != lb) return la ? -1 : 1;
+      return a.startAt.compareTo(b.startAt);
+    });
+    return list;
+  }
+
+  /// Tap sur un marqueur → sélection + le carrousel défile jusqu'à sa carte.
+  void _onMarkerTap(String id) {
+    final idx = _carouselEvents.indexWhere((e) => e.id == id);
+    setState(() {
+      _selectedId = id;
+      _carouselHidden = false;
+    });
+    if (idx < 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!_pageCtrl.hasClients) return;
+      _pageFromMarker = true;
+      await _pageCtrl.animateToPage(idx,
+          duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+      _pageFromMarker = false;
+    });
+  }
+
+  /// Glissement du carrousel → sélection + la carte se recentre dessus.
+  void _onCarouselPage(int i) {
+    final list = _carouselEvents;
+    if (i < 0 || i >= list.length) return;
+    final e = list[i];
+    setState(() => _selectedId = e.id);
+    if (_pageFromMarker) return; // vient d'un tap marqueur : déjà visible
+    _ctrl?.animateCamera(CameraUpdate.newLatLng(LatLng(e.latitude!, e.longitude!)));
+  }
+
+  bool get _showCarousel =>
+      !_listMode && !_carouselHidden && _filteredEvents.isNotEmpty;
 
   // ═══════════════════════════════════════════════════════════════════════════
   // Build
@@ -773,14 +941,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           _listMode ? _buildListBody() : _buildMap(),
           _buildTopOverlay(),
           if (!_listMode) _buildMapControls(),
-          if (!_listMode && _selectedEvent != null)
+          if (_showCarousel)
             Positioned(
-              bottom: 90, left: 12, right: 12,
-              child: _PinCard(
-                event: _selectedEvent!,
-                distance: _distanceFor(_selectedEvent!),
-                onClose: () => setState(() => _selectedId = null),
-                onView: () => context.push('/event/${_selectedEvent!.id}'),
+              bottom: 86, left: 0, right: 0,
+              child: SizedBox(
+                height: 116,
+                child: Builder(builder: (context) {
+                  final list = _carouselEvents;
+                  return PageView.builder(
+                    // Nouvelle liste (filtres, recherche) → repart de la 1re carte.
+                    key: ValueKey(list.map((e) => e.id).join(',').hashCode),
+                    controller: _pageCtrl,
+                    itemCount: list.length,
+                    onPageChanged: _onCarouselPage,
+                    itemBuilder: (_, i) => Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                      child: _PinCard(
+                        event: list[i],
+                        distance: _distanceFor(list[i]),
+                        selected: list[i].id == _selectedId,
+                        friends: _friendsGoing[list[i].id] ?? FriendsGoing.empty,
+                        onView: () => context.push('/event/${list[i].id}'),
+                      ),
+                    ),
+                  );
+                }),
               ),
             ),
           if (_loading)
@@ -1008,7 +1193,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       onCameraIdle: () { if (mounted) setState(() {}); },
       markers: _markers,
       polylines: _polylines,
-      onTap: (_) => setState(() => _selectedId = null),
+      // Tap sur le fond : désélectionne et replie le carrousel (un tap sur un
+      // marqueur le fait revenir).
+      onTap: (_) => setState(() {
+        _selectedId = null;
+        _carouselHidden = true;
+      }),
+      // Mode sombre : fond « nuit TrackParty » ; mode clair : style Google.
+      style: context.isDark ? kTrackPartyNightMapStyle : null,
       myLocationButtonEnabled: false,
       zoomControlsEnabled: false,
       mapToolbarEnabled: false,
@@ -1447,7 +1639,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Widget _buildMapControls() {
     return Positioned(
       right: Sp.md,
-      bottom: _selectedEvent != null ? 230 : 120,
+      bottom: _showCarousel ? 214 : 120,
       child: Column(
         children: [
           Semantics(
@@ -1632,113 +1824,138 @@ class _ZoomBtn extends StatelessWidget {
 class _PinCard extends StatelessWidget {
   final EventModel event;
   final String distance;
-  final VoidCallback onClose;
+  final bool selected;
+  final FriendsGoing friends;
   final VoidCallback onView;
 
   const _PinCard({
-    required this.event, required this.distance,
-    required this.onClose, required this.onView,
+    required this.event,
+    required this.distance,
+    required this.onView,
+    this.selected = false,
+    this.friends = FriendsGoing.empty,
   });
 
   @override
   Widget build(BuildContext context) {
     final cat = _catFor(event.category);
-    return Container(
-      decoration: BoxDecoration(
-        color: context.tpCard,
-        borderRadius: BorderRadius.circular(Radii.sheet),
-        boxShadow: const [BoxShadow(color: Color(0x2E1B1A2E), blurRadius: 30, offset: Offset(0, -8))],
-      ),
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Stack(
-            children: [
-              Container(
-                width: 76, height: 76,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(Radii.button),
-                  image: event.coverImageUrl != null
-                      ? DecorationImage(
-                          image: CachedNetworkImageProvider(event.coverImageUrl!),
-                          fit: BoxFit.cover,
-                        )
-                      : null,
-                  color: event.coverImageUrl == null ? cat.color : null,
-                ),
-                alignment: event.coverImageUrl == null ? Alignment.center : null,
-                child: event.coverImageUrl == null
-                    ? Icon(cat.icon, size: 30, color: Colors.white)
-                    : null,
-              ),
-              Positioned(
-                top: 4, left: 4,
-                child: TpBadge.category(event.category),
-              ),
-            ],
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(event.title,
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
-                      color: context.tpInk, letterSpacing: -0.3)),
-                const SizedBox(height: 4),
-                Row(children: [
-                  Icon(PhosphorIcons.mapPin(PhosphorIconsStyle.fill),
-                    size: 12, color: context.tpInkSub),
-                  const SizedBox(width: 3),
-                  Text(distance,
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: context.tpInkSub)),
-                  Text(' · ', style: TextStyle(color: context.tpInkMute)),
-                  Expanded(child: Text(_fmtDateShort(event.startAt),
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: context.tpInkSub),
-                    overflow: TextOverflow.ellipsis)),
-                ]),
-                const SizedBox(height: 4),
-                Text('${event.participantsCount} viennent',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: kSuccess)),
-              ],
+    final live = _isLive(event);
+    return Semantics(
+      button: true,
+      label: '${live ? 'En ce moment : ' : ''}${event.title}, $distance'
+          '${friends.isEmpty ? '' : ', ${friends.label}'}. Voir l\'événement',
+      child: GestureDetector(
+        onTap: onView,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          decoration: BoxDecoration(
+            color: context.tpCard,
+            borderRadius: BorderRadius.circular(Radii.sheet),
+            border: Border.all(
+              color: selected ? kPrimary.withValues(alpha: 0.7) : Colors.transparent,
+              width: 1.5,
             ),
+            boxShadow: const [BoxShadow(color: Color(0x2E1B1A2E), blurRadius: 24, offset: Offset(0, 6))],
           ),
-          const SizedBox(width: 8),
-          Column(
+          padding: const EdgeInsets.all(12),
+          child: Row(
             children: [
-              Semantics(
-                button: true,
-                label: 'Fermer',
-                child: GestureDetector(
-                  onTap: onClose,
-                  child: Icon(PhosphorIcons.x(), color: context.tpInkMute, size: 18),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Semantics(
-                button: true,
-                label: 'Voir l\'événement',
-                child: GestureDetector(
-                  onTap: onView,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              Stack(
+                children: [
+                  Container(
+                    width: 84, height: 84,
                     decoration: BoxDecoration(
-                      gradient: trackpartyGradient,
-                      borderRadius: BorderRadius.circular(Radii.md),
-                      boxShadow: Shadows.brand,
+                      borderRadius: BorderRadius.circular(Radii.button),
+                      image: event.coverImageUrl != null
+                          ? DecorationImage(
+                              image: CachedNetworkImageProvider(event.coverImageUrl!),
+                              fit: BoxFit.cover,
+                            )
+                          : null,
+                      color: event.coverImageUrl == null ? cat.color : null,
                     ),
-                    child: const Text('Voir →',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
+                    alignment: event.coverImageUrl == null ? Alignment.center : null,
+                    child: event.coverImageUrl == null
+                        ? Icon(cat.icon, size: 30, color: Colors.white)
+                        : null,
                   ),
+                  Positioned(
+                    top: 4, left: 4,
+                    child: live ? const _LiveBadge() : TpBadge.category(event.category),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(event.title,
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
+                          color: context.tpInk, letterSpacing: -0.3)),
+                    const SizedBox(height: 4),
+                    Row(children: [
+                      Icon(PhosphorIcons.mapPin(PhosphorIconsStyle.fill),
+                        size: 12, color: context.tpInkSub),
+                      const SizedBox(width: 3),
+                      Text(distance,
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: context.tpInkSub)),
+                      Text(' · ', style: TextStyle(color: context.tpInkMute)),
+                      Expanded(child: Text(
+                        live ? 'En ce moment' : _fmtDateShort(event.startAt),
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
+                            color: live ? _kLive : context.tpInkSub),
+                        overflow: TextOverflow.ellipsis)),
+                    ]),
+                    const SizedBox(height: 6),
+                    Row(children: [
+                      Expanded(
+                        child: friends.isEmpty
+                            ? Text('${event.participantsCount} viennent',
+                                maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: kSuccess))
+                            : Align(
+                                alignment: Alignment.centerLeft,
+                                child: FriendsGoingRow(data: friends, avatarSize: 20, fontSize: 11),
+                              ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          gradient: trackpartyGradient,
+                          borderRadius: BorderRadius.circular(Radii.md),
+                        ),
+                        child: const Text('Voir →',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
+                      ),
+                    ]),
+                  ],
                 ),
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
+}
+
+class _LiveBadge extends StatelessWidget {
+  const _LiveBadge();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        decoration: BoxDecoration(
+          color: _kLive,
+          borderRadius: BorderRadius.circular(Radii.xs),
+        ),
+        child: const Text('● LIVE',
+            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900,
+                color: Colors.white, letterSpacing: 0.5)),
+      );
 }
 
 // ── Row liste ─────────────────────────────────────────────────────────────────

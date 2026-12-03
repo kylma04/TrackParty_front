@@ -1,3 +1,4 @@
+import '../models/friends_going.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../api/api_client.dart';
@@ -50,6 +51,21 @@ class EventService {
       return list
           .map((e) => CustomCategory.fromJson(e as Map<String, dynamic>))
           .toList();
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  /// « 3 amis y vont » en lot pour une liste d'événements (carte).
+  /// Les événements sans ami participant sont absents de la map.
+  Future<Map<String, FriendsGoing>> getFriendsGoing(List<String> eventIds) async {
+    if (eventIds.isEmpty) return {};
+    try {
+      final res = await _dio.get('events/friends-going/',
+          queryParameters: {'ids': eventIds.take(100).join(',')});
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return data.map((k, v) =>
+          MapEntry(k, FriendsGoing.fromJson(Map<String, dynamic>.from(v as Map))));
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }

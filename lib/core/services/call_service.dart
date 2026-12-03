@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:web_socket_channel/io.dart';
@@ -12,8 +13,12 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../config/env.dart';
 import 'token_storage.dart';
 
-const _kRingTimeout    = Duration(seconds: 60);
+const _kRingTimeout = Duration(seconds: 60);
 const _kCleanupTimeout = Duration(seconds: 3);
+
+/// Délai max entre « décroché » et média établi : au-delà, on abandonne
+/// proprement au lieu de laisser « Connexion… » tourner indéfiniment.
+const _kConnectTimeout = Duration(seconds: 30);
 
 enum CallStatus { idle, outgoing, incoming, connecting, active }
 
@@ -24,6 +29,7 @@ class CallParticipant {
   final String displayName;
   final String? avatarUrl;
   final MediaStream? remoteStream;
+
   /// true dès que la RTCPeerConnection avec ce participant est connectée
   /// (flux média en cours), false pendant que ça sonne/négocie encore.
   final bool connected;
@@ -41,14 +47,13 @@ class CallParticipant {
     String? avatarUrl,
     MediaStream? remoteStream,
     bool? connected,
-  }) =>
-      CallParticipant(
-        userId: userId,
-        displayName: displayName ?? this.displayName,
-        avatarUrl: avatarUrl ?? this.avatarUrl,
-        remoteStream: remoteStream ?? this.remoteStream,
-        connected: connected ?? this.connected,
-      );
+  }) => CallParticipant(
+    userId: userId,
+    displayName: displayName ?? this.displayName,
+    avatarUrl: avatarUrl ?? this.avatarUrl,
+    remoteStream: remoteStream ?? this.remoteStream,
+    connected: connected ?? this.connected,
+  );
 }
 
 class CallState {
@@ -57,11 +62,13 @@ class CallState {
   final String? callType;
   final String? roomId;
   final bool isGroup;
+
   /// DM : nom/avatar du partenaire. Groupe sortant : nom/avatar du groupe.
   /// Groupe entrant : nom/avatar de la personne qui a démarré l'appel (seule
   /// identité que CallKit sait afficher nativement).
   final String? remoteUserName;
   final String? remoteUserAvatarUrl;
+
   /// Les AUTRES participants (jamais moi) — pour un DM, toujours 0 ou 1 élément.
   final List<CallParticipant> participants;
   final MediaStream? localStream;
@@ -102,22 +109,21 @@ class CallState {
     bool? videoEnabled,
     bool? isFrontCamera,
     bool? speakerEnabled,
-  }) =>
-      CallState(
-        status: status ?? this.status,
-        callId: callId ?? this.callId,
-        callType: callType ?? this.callType,
-        roomId: roomId ?? this.roomId,
-        isGroup: isGroup ?? this.isGroup,
-        remoteUserName: remoteUserName ?? this.remoteUserName,
-        remoteUserAvatarUrl: remoteUserAvatarUrl ?? this.remoteUserAvatarUrl,
-        participants: participants ?? this.participants,
-        localStream: localStream ?? this.localStream,
-        micEnabled: micEnabled ?? this.micEnabled,
-        videoEnabled: videoEnabled ?? this.videoEnabled,
-        isFrontCamera: isFrontCamera ?? this.isFrontCamera,
-        speakerEnabled: speakerEnabled ?? this.speakerEnabled,
-      );
+  }) => CallState(
+    status: status ?? this.status,
+    callId: callId ?? this.callId,
+    callType: callType ?? this.callType,
+    roomId: roomId ?? this.roomId,
+    isGroup: isGroup ?? this.isGroup,
+    remoteUserName: remoteUserName ?? this.remoteUserName,
+    remoteUserAvatarUrl: remoteUserAvatarUrl ?? this.remoteUserAvatarUrl,
+    participants: participants ?? this.participants,
+    localStream: localStream ?? this.localStream,
+    micEnabled: micEnabled ?? this.micEnabled,
+    videoEnabled: videoEnabled ?? this.videoEnabled,
+    isFrontCamera: isFrontCamera ?? this.isFrontCamera,
+    speakerEnabled: speakerEnabled ?? this.speakerEnabled,
+  );
 }
 
 class CallService {
@@ -146,6 +152,11 @@ class CallService {
   bool _initiating = false;
   bool _cleaningUp = false;
   Timer? _ringTimer;
+  Timer? _connectTimer;
+
+  /// Appels déjà terminés localement : le `endCall` CallKit qu'on déclenche au
+  /// nettoyage renvoie un événement « refusé/terminé » qu'il faut ignorer.
+  final Set<String> _endedCallIds = {};
   WebSocketChannel? _sigWs;
   StreamSubscription? _sigSub;
 
@@ -181,9 +192,13 @@ class CallService {
     if (!_ringing) return;
     _ringing = false;
     if (_systemRing) {
-      try { FlutterRingtonePlayer().stop(); } catch (_) {}
+      try {
+        FlutterRingtonePlayer().stop();
+      } catch (_) {}
     } else {
-      try { await _ringPlayer.stop(); } catch (_) {}
+      try {
+        await _ringPlayer.stop();
+      } catch (_) {}
     }
   }
 
@@ -224,21 +239,38 @@ class CallService {
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
       final ttl = (resp.data['ttl'] as num?)?.toInt() ?? 3600;
-      final config = {'iceServers': servers, 'sdpSemantics': 'unified-plan'};
-      _cachedIceConfig  = config;
-      _iceConfigExpiry  = DateTime.now().add(Duration(seconds: (ttl * 0.8).round()));
+      final config = {'iceServers': servers, ..._kPcOptions};
+      _cachedIceConfig = config;
+      _iceConfigExpiry = DateTime.now().add(
+        Duration(seconds: (ttl * 0.8).round()),
+      );
       final hasTurn = servers.any((s) {
         final u = s['urls'];
         final str = u is List ? u.join(',') : u.toString();
         return str.contains('turn:') || str.contains('turns:');
       });
-      debugPrint('📞 Config ICE backend: ${servers.length} serveur(s) — TURN: $hasTurn');
+      debugPrint(
+        '📞 Config ICE backend: ${servers.length} serveur(s) — TURN: $hasTurn',
+      );
       return config;
     } catch (e) {
       debugPrint('📞 ⚠️ turn-credentials injoignable → repli statique: $e');
       return _staticIceConfig;
     }
   }
+
+  // max-bundle + rtcp-mux : un seul transport ICE pour audio ET vidéo → moins
+  // de candidats à collecter/tester, donc connexion plus rapide.
+  static const _kPcOptions = <String, dynamic>{
+    'sdpSemantics': 'unified-plan',
+    'bundlePolicy': 'max-bundle',
+    'rtcpMuxPolicy': 'require',
+  };
+
+  /// Pré-charge la config ICE (TURN) pour qu'elle soit en cache au moment de
+  /// créer la RTCPeerConnection — sinon c'est un aller-retour HTTP de plus sur
+  /// le chemin critique de chaque côté.
+  void prefetchIceConfig() => unawaited(_getIceConfig());
 
   // Repli local : STUN Google (P2P direct) + TURN si fourni via dart-define.
   // Utilisé seulement si le backend est injoignable — sans TURN, les appels
@@ -251,14 +283,16 @@ class CallService {
     if (Env.turnConfigured) {
       servers.add({
         'urls': Env.turnUrl,
-        if (Env.turnUsername.isNotEmpty)   'username':   Env.turnUsername,
+        if (Env.turnUsername.isNotEmpty) 'username': Env.turnUsername,
         if (Env.turnCredential.isNotEmpty) 'credential': Env.turnCredential,
       });
     } else {
-      debugPrint('📞 ⚠️ Aucun TURN statique (STUN seul) — les appels peuvent '
-          'couper sur réseau mobile à NAT strict.');
+      debugPrint(
+        '📞 ⚠️ Aucun TURN statique (STUN seul) — les appels peuvent '
+        'couper sur réseau mobile à NAT strict.',
+      );
     }
-    return {'iceServers': servers, 'sdpSemantics': 'unified-plan'};
+    return {'iceServers': servers, ..._kPcOptions};
   }
 
   // ─── Appelant : initier ───────────────────────────────────────────────────
@@ -282,13 +316,14 @@ class CallService {
     try {
       if (!_dioReady) throw Exception('CallService non initialisé.');
 
+      prefetchIceConfig(); // en parallèle du micro/caméra
       final stream = await _getLocalStream(callType);
       _localStream = stream;
 
-      final response = await _dio.post('chat/calls/', data: {
-        'room_id':   roomId,
-        'call_type': callType,
-      });
+      final response = await _dio.post(
+        'chat/calls/',
+        data: {'room_id': roomId, 'call_type': callType},
+      );
       final callId = response.data['call_id'] as String;
 
       final isVideo = callType == 'video';
@@ -330,48 +365,122 @@ class CallService {
     // Feedback immédiat : « Connexion… » pendant toute la négociation WebRTC
     // (setup PC + signalisation + ICE), au lieu d'un bouton figé sans retour.
     stateNotifier.value = s.copyWith(status: CallStatus.connecting);
+    _startConnectTimer();
 
     try {
-      final stream = await _getLocalStream(s.callType ?? 'audio');
+      // En PARALLÈLE (avant : en série) :
+      //  - micro/caméra ;
+      //  - détail de l'appel via Dio → vérifie qu'il sonne encore ET rafraîchit
+      //    le JWT s'il a expiré (app restée en arrière-plan/tuée > 1 h : sans
+      //    ça, la signalisation WS était refusée en 4001 et l'appel ne
+      //    s'établissait jamais) + roster des participants ;
+      //  - config ICE (TURN) mise en cache pour la RTCPeerConnection.
+      final results = await Future.wait([
+        _getLocalStream(s.callType ?? 'audio'),
+        _fetchAndMergeRoster(s.callId!),
+        _getIceConfig(),
+      ]);
+      final stream = results[0] as MediaStream;
+      if (state.status == CallStatus.idle) {
+        // Raccroché pendant la préparation : libérer micro/caméra.
+        for (final t in stream.getTracks()) {
+          t.stop();
+        }
+        await stream.dispose();
+        return;
+      }
       _localStream = stream;
+      if (results[1] == false) {
+        throw Exception("L'appel est déjà terminé.");
+      }
       final isVideo = (s.callType ?? 'audio') == 'video';
       if (isVideo) Helper.setSpeakerphoneOn(true);
       // state (pas s) pour conserver le statut `connecting` déjà posé ci-dessus.
-      stateNotifier.value = state.copyWith(localStream: stream, speakerEnabled: isVideo);
-
-      // Roster complet (appel de groupe) : le payload d'invitation ne connaît
-      // que l'appelant, pas les autres invités — on les récupère ici pour que
-      // l'écran d'appel actif affiche les bons noms/avatars dès la connexion.
-      if (s.isGroup) await _fetchAndMergeRoster(s.callId!);
+      stateNotifier.value = state.copyWith(
+        localStream: stream,
+        speakerEnabled: isVideo,
+      );
 
       await _connectSignaling(s.callId!);
       _sendSignal({'type': 'call_accepted'});
     } catch (e) {
       debugPrint('📞 ❌ acceptCall a échoué: $e');
-      await _cleanup();
+      // Prévenir le serveur/l'appelant (sinon il reste sur « Connexion… »).
+      if (state.status != CallStatus.idle) await leaveCall();
       rethrow;
     }
   }
 
-  Future<void> _fetchAndMergeRoster(String callId) async {
+  /// Refus depuis l'écran natif (CallKit), sans faire sonner l'app.
+  Future<void> declineFromCallKit(String callId) async {
+    if (callId.isEmpty || _endedCallIds.contains(callId)) return;
+    if (state.callId == callId) {
+      await leaveCall();
+      return;
+    }
     if (!_dioReady) return;
+    _endedCallIds.add(callId);
     try {
-      final resp = await _dio.get('chat/calls/$callId/').timeout(const Duration(seconds: 5));
+      await _dio
+          .post('chat/calls/$callId/leave/')
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {}
+  }
+
+  bool wasEndedLocally(String callId) => _endedCallIds.contains(callId);
+
+  void _startConnectTimer() {
+    _connectTimer?.cancel();
+    _connectTimer = Timer(_kConnectTimeout, () {
+      if (state.status == CallStatus.connecting) {
+        debugPrint(
+          '📞 ❌ Connexion non établie après ${_kConnectTimeout.inSeconds}s → abandon',
+        );
+        leaveCall();
+      }
+    });
+  }
+
+  /// Renvoie false si l'appel est terminé/introuvable côté serveur, true
+  /// sinon (y compris réseau incertain : on tente quand même la connexion).
+  Future<bool> _fetchAndMergeRoster(String callId) async {
+    if (!_dioReady) return true;
+    try {
+      final resp = await _dio
+          .get('chat/calls/$callId/')
+          .timeout(const Duration(seconds: 8));
+      if (resp.data['status'] == 'ended') return false;
       final list = (resp.data['participants'] as List)
-          .map((e) => CallParticipant(
-                userId: e['id'] as String,
-                displayName: e['name'] as String,
-                avatarUrl: e['avatar_url'] as String?,
-              ))
+          .where((e) => e['status'] != 'declined' && e['status'] != 'left')
+          .map(
+            (e) => CallParticipant(
+              userId: e['id'] as String,
+              displayName: e['name'] as String,
+              avatarUrl: e['avatar_url'] as String?,
+            ),
+          )
           .toList();
       // Fusionne : garde le flux/état déjà connu pour un participant déjà présent.
       final existingById = {for (final p in state.participants) p.userId: p};
       final merged = list
-          .map((p) => existingById[p.userId]?.copyWith(displayName: p.displayName, avatarUrl: p.avatarUrl) ?? p)
+          .map(
+            (p) =>
+                existingById[p.userId]?.copyWith(
+                  displayName: p.displayName,
+                  avatarUrl: p.avatarUrl,
+                ) ??
+                p,
+          )
           .toList();
       stateNotifier.value = state.copyWith(participants: merged);
+      return true;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return false;
+      debugPrint('📞 ⚠️ Détail de l\'appel injoignable: $e');
+      return true;
     } catch (e) {
-      debugPrint('📞 ⚠️ Roster de l\'appel injoignable: $e');
+      debugPrint('📞 ⚠️ Détail de l\'appel injoignable: $e');
+      return true;
     }
   }
 
@@ -389,7 +498,8 @@ class CallService {
     // 1. Notifier le serveur (non bloquant) — couvre annuler/refuser/raccrocher,
     // que l'appel sonne encore ou ait déjà été rejoint.
     unawaited(
-      _dio.post('chat/calls/${callId ?? ''}/leave/')
+      _dio
+          .post('chat/calls/${callId ?? ''}/leave/')
           .timeout(const Duration(seconds: 4))
           .catchError((_) => Response(requestOptions: RequestOptions())),
     );
@@ -441,8 +551,10 @@ class CallService {
     bool isGroup = false,
     String? callerName,
     String? callerAvatarUrl,
+    bool ring = true,
   }) {
     if (state.status != CallStatus.idle) return;
+    if (_endedCallIds.contains(callId)) return;
     stateNotifier.value = CallState(
       status: CallStatus.incoming,
       callId: callId,
@@ -452,7 +564,8 @@ class CallService {
       remoteUserName: callerName,
       remoteUserAvatarUrl: callerAvatarUrl,
     );
-    _playSystemRingtone(); // sonnerie du téléphone pour l'appelé
+    if (ring) _playSystemRingtone(); // sonnerie du téléphone pour l'appelé
+    prefetchIceConfig(); // prêt avant même que l'utilisateur décroche
   }
 
   void cancelIncomingCall(String callId) {
@@ -483,10 +596,11 @@ class CallService {
       headers: {'Authorization': 'Bearer $token'},
       connectTimeout: const Duration(seconds: 10),
     );
-    await _sigWs!.ready; // lève si le handshake échoue (403, DNS) → remonte au catch appelant
+    await _sigWs!
+        .ready; // lève si le handshake échoue (403, DNS) → remonte au catch appelant
     _sigSub = _sigWs!.stream.listen(
       _onSignal,
-      onDone:  _onSignalingClosed,
+      onDone: _onSignalingClosed,
       onError: (e) {
         debugPrint('📞 ❌ Signaling erreur: $e');
         _cleanup();
@@ -514,6 +628,7 @@ class CallService {
           if (state.status == CallStatus.outgoing) {
             await _stopRing();
             stateNotifier.value = state.copyWith(status: CallStatus.connecting);
+            _startConnectTimer();
           }
         case 'hangup':
           final peerId = (data['user_id'] ?? sender) as String?;
@@ -525,8 +640,10 @@ class CallService {
   void _onSignalingClosed() {
     // Code de close utile au diagnostic : 4001 = token invalide/expiré ou user
     // bloqué ; 4003 = pas participant de l'appel ; 1006/null = coupure réseau.
-    debugPrint('📞 Signaling fermé: code=${_sigWs?.closeCode} '
-        'reason=${_sigWs?.closeReason}');
+    debugPrint(
+      '📞 Signaling fermé: code=${_sigWs?.closeCode} '
+      'reason=${_sigWs?.closeReason}',
+    );
     if (state.status != CallStatus.idle) _cleanup();
   }
 
@@ -544,7 +661,11 @@ class CallService {
 
     pc.onIceCandidate = (c) {
       if (c.candidate?.isNotEmpty == true) {
-        _sendSignal({'type': 'ice_candidate', 'target': peerId, 'candidate': c.toMap()});
+        _sendSignal({
+          'type': 'ice_candidate',
+          'target': peerId,
+          'candidate': c.toMap(),
+        });
       }
     };
 
@@ -558,15 +679,23 @@ class CallService {
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         _stopRing(); // au moins un pair connecté → plus de sonnerie/tonalité
         _updateParticipant(peerId, connected: true);
+        _connectTimer?.cancel();
         if (state.status != CallStatus.active) {
           stateNotifier.value = state.copyWith(status: CallStatus.active);
+          // Notif « appel en cours » CallKit (décroché hors app) → chrono.
+          final id = state.callId;
+          if (id != null) {
+            FlutterCallkitIncoming.setCallConnected(id).catchError((_) {});
+          }
         }
       } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
         // 'failed' juste après la tentative = ICE n'a pas pu traverser le NAT
         // (manque un TURN). 'disconnected' = perte réseau en cours d'appel.
-        debugPrint('📞 ❌ Connexion WebRTC vers $peerId $s '
-            '(TURN configuré: ${Env.turnConfigured})');
+        debugPrint(
+          '📞 ❌ Connexion WebRTC vers $peerId $s '
+          '(TURN configuré: ${Env.turnConfigured})',
+        );
         _removePeer(peerId);
       }
     };
@@ -577,18 +706,27 @@ class CallService {
   /// Insère ou met à jour l'entrée d'un participant dans `state.participants`
   /// (créé à la volée s'il n'était pas déjà connu — ex. rejoint sans figurer
   /// dans la liste d'invités initiale).
-  void _updateParticipant(String peerId, {MediaStream? remoteStream, bool? connected}) {
+  void _updateParticipant(
+    String peerId, {
+    MediaStream? remoteStream,
+    bool? connected,
+  }) {
     final list = List<CallParticipant>.from(state.participants);
     final i = list.indexWhere((p) => p.userId == peerId);
     if (i >= 0) {
-      list[i] = list[i].copyWith(remoteStream: remoteStream, connected: connected);
-    } else {
-      list.add(CallParticipant(
-        userId: peerId,
-        displayName: 'Participant',
+      list[i] = list[i].copyWith(
         remoteStream: remoteStream,
-        connected: connected ?? false,
-      ));
+        connected: connected,
+      );
+    } else {
+      list.add(
+        CallParticipant(
+          userId: peerId,
+          displayName: 'Participant',
+          remoteStream: remoteStream,
+          connected: connected ?? false,
+        ),
+      );
     }
     stateNotifier.value = state.copyWith(participants: list);
   }
@@ -599,28 +737,45 @@ class CallService {
     final pc = await _ensurePeerConnection(peerId);
     final offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    _sendSignal({'type': 'offer', 'target': peerId, 'sdp': offer.sdp, 'sdpType': offer.type});
+    _sendSignal({
+      'type': 'offer',
+      'target': peerId,
+      'sdp': offer.sdp,
+      'sdpType': offer.type,
+    });
   }
 
   Future<void> _handleOffer(String sender, Map<String, dynamic> data) async {
     final pc = await _ensurePeerConnection(sender);
-    await pc.setRemoteDescription(RTCSessionDescription(data['sdp'], data['sdpType']));
+    await pc.setRemoteDescription(
+      RTCSessionDescription(data['sdp'], data['sdpType']),
+    );
     _remoteDescSet[sender] = true;
     await _flushPendingCandidates(sender);
     final answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
-    _sendSignal({'type': 'answer', 'target': sender, 'sdp': answer.sdp, 'sdpType': answer.type});
+    _sendSignal({
+      'type': 'answer',
+      'target': sender,
+      'sdp': answer.sdp,
+      'sdpType': answer.type,
+    });
   }
 
   Future<void> _handleAnswer(String sender, Map<String, dynamic> data) async {
     final pc = _peerConnections[sender];
     if (pc == null) return;
-    await pc.setRemoteDescription(RTCSessionDescription(data['sdp'], data['sdpType']));
+    await pc.setRemoteDescription(
+      RTCSessionDescription(data['sdp'], data['sdpType']),
+    );
     _remoteDescSet[sender] = true;
     await _flushPendingCandidates(sender);
   }
 
-  Future<void> _handleIceCandidate(String sender, Map<String, dynamic> data) async {
+  Future<void> _handleIceCandidate(
+    String sender,
+    Map<String, dynamic> data,
+  ) async {
     final m = data['candidate'] as Map<String, dynamic>?;
     if (m == null) return;
     final c = RTCIceCandidate(m['candidate'], m['sdpMid'], m['sdpMLineIndex']);
@@ -651,9 +806,13 @@ class CallService {
     final pc = _peerConnections.remove(peerId);
     _remoteDescSet.remove(peerId);
     _pendingCandidates.remove(peerId);
-    try { await pc?.close(); } catch (_) {}
+    try {
+      await pc?.close();
+    } catch (_) {}
 
-    final remaining = state.participants.where((p) => p.userId != peerId).toList();
+    final remaining = state.participants
+        .where((p) => p.userId != peerId)
+        .toList();
     if (remaining.isEmpty) {
       if (state.status != CallStatus.idle) _playEndTone();
       await _cleanup();
@@ -663,14 +822,20 @@ class CallService {
   }
 
   void _sendSignal(Map<String, dynamic> data) {
-    try { _sigWs?.sink.add(jsonEncode(data)); } catch (_) {}
+    try {
+      _sigWs?.sink.add(jsonEncode(data));
+    } catch (_) {}
   }
 
   Future<MediaStream> _getLocalStream(String callType) =>
       navigator.mediaDevices.getUserMedia({
         'audio': true,
         'video': callType == 'video'
-            ? {'facingMode': 'user', 'width': {'ideal': 1280}, 'height': {'ideal': 720}}
+            ? {
+                'facingMode': 'user',
+                'width': {'ideal': 1280},
+                'height': {'ideal': 720},
+              }
             : false,
       });
 
@@ -680,26 +845,44 @@ class CallService {
     if (_cleaningUp) return;
     _cleaningUp = true;
 
-    _ringTimer?.cancel(); _ringTimer = null;
+    _ringTimer?.cancel();
+    _ringTimer = null;
+    _connectTimer?.cancel();
+    _connectTimer = null;
     await _stopRing();
+
+    // Retirer l'appel de CallKit (sinon la notif « appel en cours » reste
+    // affichée après avoir raccroché un appel décroché hors de l'app).
+    final endedId = state.callId;
+    if (endedId != null) {
+      _endedCallIds.add(endedId);
+      FlutterCallkitIncoming.endCall(endedId).catchError((_) {});
+    }
 
     // Réinitialiser l'état en PREMIER → les écrans peuvent naviguer immédiatement
     stateNotifier.value = CallState.idle;
 
     // Nettoyage avec timeouts pour ne pas bloquer
-    _sigSub?.cancel(); _sigSub = null;
-    try { await _sigWs?.sink.close().timeout(_kCleanupTimeout); } catch (_) {}
+    _sigSub?.cancel();
+    _sigSub = null;
+    try {
+      await _sigWs?.sink.close().timeout(_kCleanupTimeout);
+    } catch (_) {}
     _sigWs = null;
 
     for (final pc in _peerConnections.values) {
-      try { await pc.close().timeout(_kCleanupTimeout); } catch (_) {}
+      try {
+        await pc.close().timeout(_kCleanupTimeout);
+      } catch (_) {}
     }
     _peerConnections.clear();
     _remoteDescSet.clear();
     _pendingCandidates.clear();
 
     _localStream?.getTracks().forEach((t) => t.stop());
-    try { await _localStream?.dispose().timeout(_kCleanupTimeout); } catch (_) {}
+    try {
+      await _localStream?.dispose().timeout(_kCleanupTimeout);
+    } catch (_) {}
     _localStream = null;
 
     _initiating = false;

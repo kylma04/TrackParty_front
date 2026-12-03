@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../widgets/friends_going_row.dart';
 import '../../widgets/tp_guest_stepper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -1037,6 +1038,24 @@ class _EventDetailContentState extends ConsumerState<_EventDetailContent> {
               iconColor: kSuccess,
               title: participantLabel,
               subtitle: 'Inscrits',
+            ),
+          ],
+          // « 3 amis y vont » : contacts qui ont accepté de partager.
+          if (!event.friendsGoing.isEmpty) ...[
+            const SizedBox(height: Sp.sm),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: kPrimary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(Radii.card),
+                border: Border.all(color: kPrimary.withValues(alpha: 0.18)),
+              ),
+              child: FriendsGoingRow(
+                data: event.friendsGoing,
+                avatarSize: 28,
+                fontSize: 14,
+              ),
             ),
           ],
         ],

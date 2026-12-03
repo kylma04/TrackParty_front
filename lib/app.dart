@@ -49,7 +49,7 @@ class TrackPartyApp extends ConsumerStatefulWidget {
 }
 
 class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
-    @override
+  @override
   void initState() {
     super.initState();
     _setupFcmListeners();
@@ -96,37 +96,80 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
           ? Map<String, dynamic>.from(body['extra'] as Map)
           : <String, dynamic>{};
       final callId = (extra['call_id'] ?? '').toString();
-      final callType = (extra['call_type'] ?? 'audio').toString();
-      final roomId = (extra['room_id'] ?? '').toString();
-      final callerName = extra['caller_name']?.toString();
-      final avatar = extra['caller_avatar']?.toString();
-      final isGroup = (extra['is_group']?.toString().toLowerCase() ?? '') == 'true';
 
       switch (event.event) {
         case Event.actionCallAccept:
-          if (callId.isEmpty) return;
-          CallService().notifyIncomingCall(
-            callId: callId, callType: callType, roomId: roomId, isGroup: isGroup,
-            callerName: callerName,
-            callerAvatarUrl: (avatar?.isNotEmpty ?? false) ? avatar : null,
-          );
-          try { await CallService().acceptCall(); } catch (_) {}
+          await _handleCallKitAccept(extra);
         case Event.actionCallDecline:
-          if (callId.isEmpty) return;
-          CallService().notifyIncomingCall(
-            callId: callId, callType: callType, roomId: roomId, isGroup: isGroup,
-            callerName: callerName,
-          );
-          await CallService().leaveCall();
+          await CallService().declineFromCallKit(callId);
         case Event.actionCallEnded:
         case Event.actionCallTimeout:
-          if (CallService().state.status == CallStatus.incoming) {
+          final s = CallService().state;
+          if (s.callId == callId && s.status == CallStatus.incoming) {
             await CallService().leaveCall();
           }
         default:
           break;
       }
     });
+    // App lancée À FROID par « Répondre » : l'événement d'acceptation part
+    // avant que Flutter n'écoute (il est perdu) → on relit les appels CallKit
+    // déjà acceptés au démarrage.
+    _resumeAcceptedCallKitCall();
+  }
+
+  Future<void> _resumeAcceptedCallKitCall() async {
+    try {
+      final calls = await FlutterCallkitIncoming.activeCalls();
+      if (calls is! List) return;
+      for (final c in calls) {
+        if (c is! Map || c['isAccepted'] != true) continue;
+        final extra = c['extra'] is Map
+            ? Map<String, dynamic>.from(c['extra'] as Map)
+            : <String, dynamic>{};
+        await _handleCallKitAccept(extra);
+        break;
+      }
+    } catch (e) {
+      debugPrint('📞 activeCalls CallKit illisible: $e');
+    }
+  }
+
+  final Set<String> _callKitAccepting = {};
+
+  /// Décroché depuis l'écran natif (app en arrière-plan OU tuée) : affiche
+  /// l'écran d'appel (« Connexion… ») et rejoint l'appel. Idempotent : à froid,
+  /// l'événement et la relecture des appels actifs peuvent arriver tous deux.
+  Future<void> _handleCallKitAccept(Map<String, dynamic> extra) async {
+    final callId = (extra['call_id'] ?? '').toString();
+    final cs = CallService();
+    if (callId.isEmpty || cs.wasEndedLocally(callId)) return;
+    if (!_callKitAccepting.add(callId)) return;
+    try {
+      final current = cs.state;
+      if (current.callId == callId && current.status != CallStatus.incoming) {
+        return; // déjà en cours de connexion / connecté
+      }
+      // Laisser le routeur se monter (démarrage à froid) avant de pousser
+      // l'écran d'appel.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final avatar = extra['caller_avatar']?.toString();
+      cs.notifyIncomingCall(
+        callId: callId,
+        callType: (extra['call_type'] ?? 'audio').toString(),
+        roomId: (extra['room_id'] ?? '').toString(),
+        isGroup: (extra['is_group']?.toString().toLowerCase() ?? '') == 'true',
+        callerName: extra['caller_name']?.toString(),
+        callerAvatarUrl: (avatar?.isNotEmpty ?? false) ? avatar : null,
+        ring: false, // déjà décroché : pas de sonnerie
+      );
+      try {
+        await cs.acceptCall();
+      } catch (_) {}
+    } finally {
+      _callKitAccepting.remove(callId);
+    }
   }
 
   void _setupCallService() {
@@ -154,7 +197,7 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
     CallService().stateNotifier.addListener(_onCallStateChanged);
   }
 
-    StreamSubscription? _roleRevokedSub;
+  StreamSubscription? _roleRevokedSub;
 
   /// Popup instantanée quand un co-organisateur/staff se fait retirer son rôle
   /// pendant que l'app est ouverte (canal WS personnel, event `role_revoked`).
@@ -166,14 +209,18 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
   }
 
   void _showRoleRevokedDialog(Map<String, dynamic> data) {
-    final context = ref.read(routerProvider).routerDelegate.navigatorKey.currentContext;
+    final context = ref
+        .read(routerProvider)
+        .routerDelegate
+        .navigatorKey
+        .currentContext;
     if (context == null) return;
 
-    final eventId    = data['event_id'] as String?;
+    final eventId = data['event_id'] as String?;
     final eventTitle = (data['event_title'] as String?) ?? 'cet événement';
-    final role        = data['role'] as String?;
-    final actorName   = (data['actor_name'] as String?) ?? "L'organisateur";
-    final roleLabel   = role == 'co_organizer' ? 'co-organisateur' : 'staff';
+    final role = data['role'] as String?;
+    final actorName = (data['actor_name'] as String?) ?? "L'organisateur";
+    final roleLabel = role == 'co_organizer' ? 'co-organisateur' : 'staff';
 
     // Les écrans qui dépendaient de ce rôle (dashboard event, listes staff…)
     // doivent perdre l'accès dès maintenant, pas seulement au prochain refresh.
@@ -220,7 +267,7 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
     }
   }
 
-    @override
+  @override
   void dispose() {
     CallService().stateNotifier.removeListener(_onCallStateChanged);
     _roleRevokedSub?.cancel();
@@ -236,11 +283,14 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
   void _showForegroundNotification(RemoteMessage message) {
     if (!Platform.isAndroid) return;
     final n = message.notification;
-    if (n == null) return; // messages data-only (appels, contrôle) → pas de bannière
-    _androidNotif.invokeMethod('show', {
-      'title': n.title ?? 'TrackParty',
-      'body': n.body ?? '',
-    }).catchError((_) {});
+    if (n == null)
+      return; // messages data-only (appels, contrôle) → pas de bannière
+    _androidNotif
+        .invokeMethod('show', {
+          'title': n.title ?? 'TrackParty',
+          'body': n.body ?? '',
+        })
+        .catchError((_) {});
   }
 
   void _setupFcmListeners() {
@@ -343,7 +393,9 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
     try {
       final initial = await appLinks.getInitialLink();
       if (initial != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _handleDeepLink(initial));
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _handleDeepLink(initial),
+        );
       }
     } catch (_) {}
 
@@ -392,28 +444,39 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
       case 'new_message':
       case 'missed_call':
         final roomId = data['room_id'];
-        if (roomId != null) { _pushRoute('/chat/$roomId'); return; }
+        if (roomId != null) {
+          _pushRoute('/chat/$roomId');
+          return;
+        }
 
       case 'co_org_invite':
-        _pushRoute('/co-organizer-invitations'); return;
+        _pushRoute('/co-organizer-invitations');
+        return;
 
       case 'invitation':
       case 'invitation_accepted':
-        _pushRoute('/invitations'); return;
+        _pushRoute('/invitations');
+        return;
 
       case 'broadcast':
         // Annonce admin : ouvre l'écran ciblé si fourni ET autorisé, sinon les notifs.
         // Whitelist : on ne route jamais vers une route arbitraire issue du payload.
         final screen = (data['screen'] ?? '').toString();
         _pushRoute(
-          _allowedBroadcastScreens.contains(screen) ? '/$screen' : '/notifications',
+          _allowedBroadcastScreens.contains(screen)
+              ? '/$screen'
+              : '/notifications',
         );
         return;
 
       case 'new_follower':
         final followerId = data['follower_id'];
-        if (followerId != null) { _pushRoute('/promoter/$followerId'); return; }
-        _pushRoute('/notifications'); return;
+        if (followerId != null) {
+          _pushRoute('/promoter/$followerId');
+          return;
+        }
+        _pushRoute('/notifications');
+        return;
 
       case 'co_org_accepted':
         final eventId = data['event_id'];
@@ -424,8 +487,12 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
 
       case 'resale_interest':
         final listingId = data['listing_id'];
-        if (listingId != null) { _pushRoute('/resale/$listingId'); return; }
-        _pushRoute('/resale'); return;
+        if (listingId != null) {
+          _pushRoute('/resale/$listingId');
+          return;
+        }
+        _pushRoute('/resale');
+        return;
 
       case 'transfer_approval':
         final eventId = data['event_id'];
@@ -433,14 +500,16 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
           _pushRoute('/event/$eventId/transfer-requests', extra: {'title': ''});
           return;
         }
-        _pushRoute('/my-tickets'); return;
+        _pushRoute('/my-tickets');
+        return;
 
       case 'transfer_approved':
       case 'transfer_rejected':
       case 'ticket_transferred':
       case 'waitlist_promoted':
       case 'in_kind_accepted':
-        _pushRoute('/my-tickets'); return;
+        _pushRoute('/my-tickets');
+        return;
 
       case 'in_kind_proposal':
         final eventId = data['event_id'];
@@ -468,7 +537,7 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
 
   @override
   Widget build(BuildContext context) {
-    final router    = ref.watch(routerProvider);
+    final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeModeProvider);
     return MaterialApp.router(
       title: 'TrackParty',
@@ -483,16 +552,13 @@ class _TrackPartyAppState extends ConsumerState<TrackPartyApp> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      supportedLocales: const [
-        Locale('fr', 'FR'),
-        Locale('en', 'US'),
-      ],
+      supportedLocales: const [Locale('fr', 'FR'), Locale('en', 'US')],
     );
   }
 }
 
 /// Convertit un URI deep link (`trackparty://event/{id}[/scan]?invite=CODE` ou
-/// `https://trackparty.ci/event/{id}[/scan]?invite=CODE`) en route interne
+/// `https://trackparty.vercel.app/event/{id}[/scan]?invite=CODE`) en route interne
 /// GoRouter, ou `null` si l'URI ne correspond à aucune route gérée.
 /// Identifiant d'événement d'un deep link `…/event/{id}…`, sinon null.
 String? deepLinkEventId(Uri uri) {

@@ -943,12 +943,16 @@ class _OverlayPill extends StatelessWidget {
             Text(emoji!, style: const TextStyle(fontSize: 11)),
             const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
             ),
           ),
         ],
@@ -1065,7 +1069,6 @@ class _BellButton extends ConsumerWidget {
   }
 }
 
-
 /// Billets mis en vente par des participants (marketplace). N'apparaît que
 /// s'il y a des annonces ; « Voir tout » ouvre la marketplace.
 class _ResaleSection extends ConsumerWidget {
@@ -1073,7 +1076,8 @@ class _ResaleSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final listings = ref.watch(resaleListingsProvider(null)).valueOrNull ?? const [];
+    final listings =
+        ref.watch(resaleListingsProvider(null)).valueOrNull ?? const [];
     if (listings.isEmpty) return const SizedBox.shrink();
     final items = listings.take(10).toList();
     return Padding(
@@ -1088,13 +1092,12 @@ class _ResaleSection extends ConsumerWidget {
           ),
           const SizedBox(height: Sp.sm),
           SizedBox(
-            height: 150,
-            child: ListView.separated(
+            height: 280,
+            child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: Sp.md),
               itemCount: items.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 12),
-              itemBuilder: (_, i) => _ResaleCard(listing: items[i]),
+              itemBuilder: (_, i) => ResaleFeedCard(listing: items[i]),
             ),
           ),
         ],
@@ -1103,58 +1106,222 @@ class _ResaleSection extends ConsumerWidget {
   }
 }
 
-class _ResaleCard extends StatelessWidget {
+/// Même gabarit que les cartes « Tendances » (_EventCard) : couverture 140 px
+/// avec pastilles, puis titre / date / ville, prix demandé et vendeur.
+class ResaleFeedCard extends StatelessWidget {
   final ResaleListingModel listing;
-  const _ResaleCard({required this.listing});
+  const ResaleFeedCard({super.key, required this.listing});
 
   @override
   Widget build(BuildContext context) {
-    final date = DateFormat('EEE d MMM', 'fr_FR').format(listing.event.startAt.toLocal());
+    final e = listing.event;
+    final date = DateFormat(
+      'EEE d MMM · HH\'h\'mm',
+      'fr_FR',
+    ).format(e.startAt.toLocal());
+    final below =
+        listing.originalPrice > 0 &&
+        listing.askingPrice < listing.originalPrice;
+    TextStyle sub() => TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      color: context.tpInkSub,
+    );
+
     return Semantics(
       button: true,
-      label: 'Billet en revente pour ${listing.event.title}, ${formatFcfa(listing.askingPrice)}',
+      label:
+          'Billet en revente pour ${e.title}, ${formatFcfa(listing.askingPrice)}, vendu par ${listing.seller.displayName}',
       child: GestureDetector(
         onTap: () => context.push('/resale/${listing.id}'),
         child: Container(
-          width: 230,
-          clipBehavior: Clip.antiAlias,
+          width: 220,
+          margin: const EdgeInsets.only(right: Sp.sm),
           decoration: BoxDecoration(
             color: context.tpCard,
-            borderRadius: BorderRadius.circular(Radii.lg),
+            borderRadius: BorderRadius.circular(Radii.card),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x141B1A2E),
+                blurRadius: 12,
+                offset: Offset(0, 4),
+              ),
+            ],
           ),
-          child: Row(children: [
-            SizedBox(
-              width: 76,
-              height: double.infinity,
-              child: listing.event.cover != null
-                  ? CachedNetworkImage(imageUrl: listing.event.cover!, fit: BoxFit.cover)
-                  : Container(
-                      color: kPrimary.withValues(alpha: 0.12),
-                      child: Icon(PhosphorIcons.ticket(), color: kPrimary),
-                    ),
-            ),
-            Expanded(
-              child: Padding(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(Radii.card),
+                ),
+                child: SizedBox(
+                  height: 140,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      e.cover != null
+                          ? ExcludeSemantics(
+                              child: CachedNetworkImage(
+                                imageUrl: e.cover!,
+                                fit: BoxFit.cover,
+                                width: double.infinity,
+                                errorWidget: (_, _, _) =>
+                                    _GradientPlaceholder(),
+                                placeholder: (_, _) => _GradientPlaceholder(),
+                              ),
+                            )
+                          : _GradientPlaceholder(),
+                      Positioned(
+                        top: 10,
+                        left: 10,
+                        child: _OverlayPill(
+                          label: 'Revente',
+                          icon: PhosphorIcons.arrowsClockwise(
+                            PhosphorIconsStyle.bold,
+                          ),
+                        ),
+                      ),
+                      if (listing.categoryName != null &&
+                          listing.categoryName!.isNotEmpty)
+                        Positioned(
+                          bottom: 10,
+                          left: 10,
+                          right: 10,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _OverlayPill(
+                              label: listing.categoryName!,
+                              icon: PhosphorIcons.ticket(
+                                PhosphorIconsStyle.fill,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(listing.event.title,
-                        maxLines: 2, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: context.tpInk)),
+                    Text(
+                      e.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: context.tpInk,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
                     const SizedBox(height: 4),
-                    Text([date, if (listing.categoryName != null) listing.categoryName!].join(' · '),
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.tpInkSub)),
-                    const Spacer(),
-                    Text(formatFcfa(listing.askingPrice),
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kPrimary)),
+                    Row(
+                      children: [
+                        Icon(
+                          PhosphorIcons.calendar(),
+                          size: 12,
+                          color: context.tpInkSub,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            date,
+                            style: sub(),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (e.city.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            PhosphorIcons.mapPin(),
+                            size: 12,
+                            color: context.tpInkSub,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              e.city,
+                              style: sub(),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    // Prix demandé (+ prix d'origine barré) · vendeur à droite
+                    Row(
+                      children: [
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              formatFcfa(listing.askingPrice),
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w900,
+                                color: kPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: below
+                              ? Text(
+                                  formatFcfa(listing.originalPrice),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: context.tpInkMute,
+                                    decoration: TextDecoration.lineThrough,
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                        Tooltip(
+                          message: 'Vendu par ${listing.seller.displayName}',
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              TpAvatar(
+                                name: listing.seller.displayName,
+                                imageUrl: listing.seller.avatarUrl,
+                                size: 24,
+                              ),
+                              if (listing.seller.isVerified)
+                                Positioned(
+                                  right: -3,
+                                  bottom: -3,
+                                  child: Icon(
+                                    PhosphorIcons.sealCheck(
+                                      PhosphorIconsStyle.fill,
+                                    ),
+                                    size: 12,
+                                    color: kPrimary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
-            ),
-          ]),
+            ],
+          ),
         ),
       ),
     );

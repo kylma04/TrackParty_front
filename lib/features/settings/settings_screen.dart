@@ -239,6 +239,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         .updateProfile({'allow_promoter_invites': v}),
                   ),
                   _SettingRow(
+                    icon: PhosphorIcons.usersThree(),
+                    iconColor: kViolet,
+                    label: 'Montrer mes participations à mes contacts',
+                    sub: 'Ex. « 3 amis y vont » sur un événement public',
+                    isLast: false,
+                    toggle: true,
+                    toggleValue: user?.shareAttendanceWithContacts ?? false,
+                    onToggle: (v) => ref
+                        .read(authNotifierProvider.notifier)
+                        .updateProfile({'share_attendance_with_contacts': v}),
+                  ),
+                  _SettingRow(
                     icon: PhosphorIcons.shieldCheck(),
                     iconColor: kSuccess,
                     label: 'Politique de confidentialité',
