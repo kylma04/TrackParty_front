@@ -2,7 +2,7 @@ name: trackparty
 description: "Plateforme mobile de découverte d'événements communautaires géolocalisés — Côte d'Ivoire"
 publish_to: 'none'
 
-version: 1.2.0+6
+version: 1.2.1+7
 
 environment:
   sdk: ^3.11.4

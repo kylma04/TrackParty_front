@@ -240,6 +240,8 @@ class ChatMessage {
   final EventInviteData? eventInviteData;
   final String? invitationId;
   final String? invitationStatus; // 'pending', 'accepted', 'refused'
+  /// Premier contact sur la marketplace (message 'resale_interest').
+  final ResaleListingRef? resaleListing;
   final List<MessageReaction> reactions;
   final bool isPinned;
   final DateTime createdAt;
@@ -256,6 +258,7 @@ class ChatMessage {
     this.eventInviteData,
     this.invitationId,
     this.invitationStatus,
+    this.resaleListing,
     this.reactions = const [],
     required this.isPinned,
     required this.createdAt,
@@ -276,6 +279,7 @@ class ChatMessage {
     eventInviteData: eventInviteData,
     invitationId: invitationId,
     invitationStatus: invitationStatus ?? this.invitationStatus,
+    resaleListing: resaleListing,
     reactions: reactions ?? this.reactions,
     isPinned: isPinned,
     createdAt: createdAt,
@@ -304,6 +308,7 @@ class ChatMessage {
         : null,
     invitationId: j['invitation_id'] as String?,
     invitationStatus: j['invitation_status'] as String?,
+    resaleListing: ResaleListingRef.fromJson(j['resale_listing_data']),
     reactions: _parseReactions(j['reactions']),
     isPinned: j['is_pinned'] as bool? ?? false,
     createdAt: DateTime.parse(j['created_at'] as String),
@@ -329,6 +334,7 @@ class ChatMessage {
         : null,
     invitationId: j['invitation_id'] as String?,
     invitationStatus: j['invitation_status'] as String?,
+    resaleListing: ResaleListingRef.fromJson(j['resale_listing_data']),
     reactions: _parseReactions(j['reactions']),
     isPinned: false,
     createdAt: DateTime.parse(j['created_at'] as String),
@@ -339,6 +345,37 @@ class ChatMessage {
   bool get isVoice => messageType == 'voice';
   bool get isEventInvite => messageType == 'event_invite';
   bool get isAnnouncement => messageType == 'announcement';
+  bool get isResaleInterest => messageType == 'resale_interest';
+}
+
+/// Annonce de revente jointe à un message 'resale_interest'.
+class ResaleListingRef {
+  final String id;
+  final String status; // active | pending_approval | sold | cancelled | …
+  final int askingPrice;
+  final int originalPrice;
+  final String? categoryName;
+
+  const ResaleListingRef({
+    required this.id,
+    required this.status,
+    required this.askingPrice,
+    required this.originalPrice,
+    this.categoryName,
+  });
+
+  static ResaleListingRef? fromJson(dynamic j) {
+    if (j is! Map) return null;
+    return ResaleListingRef(
+      id: j['id'] as String,
+      status: (j['status'] as String?) ?? 'active',
+      askingPrice: (j['asking_price'] as num?)?.toInt() ?? 0,
+      originalPrice: (j['original_price'] as num?)?.toInt() ?? 0,
+      categoryName: j['category_name'] as String?,
+    );
+  }
+
+  bool get isOpen => status == 'active' || status == 'pending_approval';
 }
 
 // ── Invitation ────────────────────────────────────────────────────────────────

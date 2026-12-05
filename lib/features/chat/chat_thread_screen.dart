@@ -19,6 +19,7 @@ import 'package:record/record.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/models/chat_model.dart';
+import '../../core/utils/format.dart';
 import '../../core/providers/auth_provider.dart' show authNotifierProvider, AuthAuthenticated;
 import '../../core/providers/chat_provider.dart';
 import '../../core/services/call_service.dart';
@@ -1807,6 +1808,8 @@ class _MessageBubble extends ConsumerWidget {
               data: message.eventInviteData,
               isMe: isMe,
             );
+    } else if (message.isResaleInterest) {
+      content = _ResaleInterestContent(message: message, isMe: isMe);
     } else {
       content = _TextContent(text: message.content, isMe: isMe);
     }
@@ -2611,6 +2614,187 @@ class _EventInviteContent extends StatelessWidget {
         'plage': '🏖️',
       }[cat] ??
       '🎟️';
+}
+
+// ── Premier contact marketplace : carte « billet en revente » + salutation ───
+
+class _ResaleInterestContent extends StatelessWidget {
+  final ChatMessage message;
+  final bool isMe;
+
+  const _ResaleInterestContent({required this.message, required this.isMe});
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width * 0.72;
+    final d = message.eventInviteData;
+    final l = message.resaleListing;
+    final cover = d?.coverImageUrl;
+    final date = d != null
+        ? DateFormat("EEE d MMM · HH'h'mm", 'fr_FR').format(d.startAt.toLocal())
+        : null;
+    final open = l?.isOpen ?? false;
+
+    return Container(
+      width: width,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: context.tpCard,
+        borderRadius: bubbleBorderRadius(isMe),
+        boxShadow: Shadows.sm,
+        border: Border.all(color: kPrimary.withValues(alpha: 0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Salutation de l'acheteur (« Bonjour/Bonsoir, votre billet… »)
+          if (message.content.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Text(
+                message.content,
+                style: TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w600,
+                  color: context.tpInk, height: 1.35,
+                ),
+              ),
+            ),
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (cover != null && cover.isNotEmpty)
+                  CachedNetworkImage(
+                    imageUrl: cover,
+                    fit: BoxFit.cover,
+                    placeholder: (_, _) => Container(color: context.tpBg),
+                    errorWidget: (_, _, _) => const _CoverFallback(emoji: '🎟️'),
+                  )
+                else
+                  const _CoverFallback(emoji: '🎟️'),
+                Positioned(
+                  left: 10,
+                  top: 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(Radii.xs),
+                    ),
+                    child: const Text(
+                      'BILLET EN REVENTE',
+                      style: TextStyle(
+                        fontSize: 10, fontWeight: FontWeight.w900,
+                        color: Colors.white, letterSpacing: 0.6,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  d?.title ?? 'Billet en revente',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.w900,
+                    color: context.tpInk, height: 1.25,
+                  ),
+                ),
+                if (date != null) ...[
+                  const SizedBox(height: 6),
+                  _InfoLine(icon: PhosphorIcons.calendarBlank(), text: date),
+                ],
+                if (l != null) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          formatFcfa(l.askingPrice),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w900, color: kPrimary,
+                          ),
+                        ),
+                      ),
+                      if (l.categoryName != null && l.categoryName!.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            '· ${l.categoryName}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700,
+                              color: context.tpInkSub,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                if (l != null && open)
+                  Semantics(
+                    button: true,
+                    label: "Voir l'annonce",
+                    child: GestureDetector(
+                      onTap: () => context.push('/resale/${l.id}'),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          gradient: trackpartyGradient,
+                          borderRadius: BorderRadius.circular(Radii.md),
+                          boxShadow: Shadows.brand,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Text("Voir l'annonce",
+                                style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w800,
+                                    color: Colors.white)),
+                            const SizedBox(width: 6),
+                            Icon(PhosphorIcons.arrowRight(), color: Colors.white, size: 16),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: context.tpBg,
+                      borderRadius: BorderRadius.circular(Radii.md),
+                      border: Border.all(color: context.tpHair),
+                    ),
+                    child: Text(
+                      l?.status == 'sold' ? 'Billet vendu' : 'Annonce terminée',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w700,
+                        color: context.tpInkMute,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _CoverFallback extends StatelessWidget {
