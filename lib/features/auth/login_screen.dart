@@ -122,11 +122,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (mounted && await bio.canAuthenticate()) await bio.saveGoogleLogin();
     } on Exception catch (e) {
       if (!mounted) return;
-      final msg =
-          e.toString().contains('canceled') ||
-              e.toString().contains('cancelled')
-          ? 'Connexion Google annulée.'
-          : 'Connexion Google échouée — vérifie la configuration.';
+      final raw = e.toString();
+      debugPrint('🔑 Google Sign-In: $raw');
+      final String msg;
+      if (raw.contains('canceled') || raw.contains('cancelled') || raw.contains('12501')) {
+        msg = 'Connexion Google annulée.';
+      } else if (raw.contains('ApiException: 10')) {
+        // DEVELOPER_ERROR : l'empreinte (SHA-1) de la clé qui signe CETTE
+        // version de l'app n'est pas déclarée dans un client OAuth Android
+        // du projet Google Cloud (package ci.trackparty.trackparty).
+        msg = 'Connexion Google indisponible pour cette version de l\'app '
+            '(configuration Google incomplète, code 10).';
+      } else if (raw.contains('network_error') || raw.contains('ApiException: 7')) {
+        msg = 'Pas de connexion internet. Réessaie.';
+      } else if (e is ApiException) {
+        msg = e.message;
+      } else {
+        msg = 'Connexion Google échouée. Réessaie.';
+      }
       _showError(msg);
     }
   }
